@@ -1,0 +1,35 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import './index.css'
+import Landing from './pages/Landing'
+import Workspace from './pages/Workspace'
+import Dashboard from './pages/Dashboard'
+import ProductIntelligence from './pages/ProductIntelligence'
+import AdminPanel from './pages/AdminPanel'
+import ResetPassword from './pages/ResetPassword'
+import { ShippingProvider } from './components/ShippingProvider'
+import PlanProvider from './components/PlanProvider'
+import RequireAuth from './components/RequireAuth'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <PlanProvider>
+      <ShippingProvider>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+        <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
+        <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
+        <Route path="/app" element={<Workspace />} />
+        <Route path="/app/pricing" element={<Workspace initialView="billing" />} />
+        <Route path="/pricing" element={<Workspace initialView="billing" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      </ShippingProvider>
+      </PlanProvider>
+    </BrowserRouter>
+  </StrictMode>,
+)

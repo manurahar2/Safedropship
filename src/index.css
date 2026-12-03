@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #060d1f;
+  --color-navy-900: #0F172A;
+  --color-navy-800: #1E293B;
+  --color-navy-700: #1e3a5f;
+  --color-slateblue-600: #1E3A8A;
+  --color-slateblue-500: #2563EB;
+  --color-maroon-900: #5C0016;
+  --color-maroon-700: #800020;
+  --color-maroon-600: #9F1239;
+  --color-maroon-500: #BE123C;
+  --color-glass: rgba(30, 58, 138, 0.12);
+  --color-glassborder: rgba(148, 163, 184, 0.18);
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #0F172A;
+  color: #F8FAFC;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0F172A; }
+::-webkit-scrollbar-thumb { background: #1E3A8A; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #9F1239; }
+
+.glass-card {
+  background: linear-gradient(135deg, rgba(30,58,138,0.18), rgba(15,23,42,0.6));
+  border: 1px solid rgba(148,163,184,0.16);
+  backdrop-filter: blur(10px);
+}
+
+.maroon-btn {
+  background: linear-gradient(135deg, #9F1239, #800020);
+  box-shadow: 0 4px 14px rgba(159,18,57,0.35);
+}
+
+.maroon-btn:hover { background: linear-gradient(135deg, #BE123C, #9F1239); }
+
+.navy-gradient { background: linear-gradient(180deg, #0F172A 0%, #1E3A8A 100%); }
+
+/* Second product angle revealed on card hover (mirrored, tighter crop). */
+.product-angle {
+  opacity: 0;
+  transform: scale(1.35) scaleX(-1);
+  transition: opacity .45s ease, transform .7s ease;
+}
+.group:hover .product-angle { opacity: 1; transform: scale(1.18) scaleX(-1); }
+/* Printable revenue report: only the report remains visible on paper. */
+.report-printable { display: none; }
+
+@media print {
+  body.printing-report { background: #fff; }
+  body.printing-report * { visibility: hidden; }
+  body.printing-report .report-printable,
+  body.printing-report .report-printable * { visibility: visible; }
+  body.printing-report .report-printable {
+    display: block;
+    position: absolute;
+    inset: 0;
+    padding: 28px;
+    background: #fff;
+  }
+  body.printing-report .report-printable * {
+    color: #0B132B !important;
+    background: transparent !important;
+    border-color: rgba(11, 19, 43, 0.35) !important;
+  }
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.marquee-track { animation: marquee 30s linear infinite; }
+
+/* Top offer ribbon */
+@keyframes ribbon-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.ribbon-track { animation: ribbon-scroll 46s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ribbon-track { animation: none; }
+}
+
+/* Hide scrollbars on horizontal category rails */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
