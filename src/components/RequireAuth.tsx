@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { Shield } from 'lucide-react'
-import { apiService, type Role } from '../data/apiService'
-import { consumeAuthRedirect, getValidSession, type SupabaseSession } from '../data/authService'
+import { apiService, syncWorkspaceFromCloud, type Role } from '../data/apiService'
+import { getValidSession, type AuthSession } from '../data/authService'
 
-/** Mirrors the Supabase session into the workspace store the dashboard reads. */
-function syncWorkspaceAuth(session: SupabaseSession) {
+/** Mirrors the Firebase session into the workspace store the dashboard reads. */
+function syncWorkspaceAuth(session: AuthSession) {
   const current = apiService.getState().auth
   const email = session.user.email ?? ''
   if (current && current.email === email) return
@@ -30,8 +30,8 @@ function Splash() {
 }
 
 /**
- * Dashboard gate: only a real Supabase session gets through. OAuth redirects are
- * consumed first so the tokens in the URL fragment become the stored session.
+ * Dashboard gate: only a real Firebase session gets through. The account's
+ * products and orders are restored from Firestore before the workspace renders.
  */
 export default function RequireAuth({ children }: { children: React.ReactNode }) {
   const location = useLocation()
@@ -40,15 +40,15 @@ export default function RequireAuth({ children }: { children: React.ReactNode })
   useEffect(() => {
     let cancelled = false
     const resolveSession = async () => {
-      const redirect = consumeAuthRedirect()
-      const session = redirect.session ?? (await getValidSession())
+      const session = await getValidSession()
       if (cancelled) return
       if (!session) {
         setStatus('denied')
         return
       }
       syncWorkspaceAuth(session)
-      setStatus('ready')
+      await syncWorkspaceFromCloud().catch(() => { /* the local snapshot still renders */ })
+      if (!cancelled) setStatus('ready')
     }
     void resolveSession().catch(() => { if (!cancelled) setStatus('denied') })
     return () => { cancelled = true }

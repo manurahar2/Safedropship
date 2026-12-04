@@ -64,14 +64,30 @@ const marks: Record<OAuthProvider, () => React.JSX.Element> = {
 }
 
 function friendlyAuthError(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code ?? ''
   const message = error instanceof Error ? error.message : String(error)
-  const lower = message.toLowerCase()
-  if (lower.includes('invalid login credentials')) return 'That email and password don’t match an account. Use “Forgot password?” if you need a reset.'
-  if (lower.includes('email not confirmed')) return 'Confirm your email first — we sent a verification link when you signed up.'
-  if (lower.includes('already registered') || lower.includes('already has an account')) return 'That email already has an account. Switch to the Log in tab.'
-  if (lower.includes('provider is not enabled')) return 'That social provider is not enabled in Supabase yet. Use email and password, or switch it on in Supabase → Authentication → Providers.'
-  if (lower.includes('password should be')) return 'Use at least 6 characters for your password.'
-  if (lower.includes('rate limit') || lower.includes('too many')) return 'Too many attempts. Wait a minute and try again.'
+  if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
+    return 'That email and password don’t match an account. Use “Forgot password?” if you need a reset.'
+  }
+  if (code.includes('email-already-in-use')) return 'That email already has an account. Switch to the Log in tab.'
+  if (code.includes('weak-password')) return 'Use at least 6 characters for your password.'
+  if (code.includes('invalid-email')) return 'Enter a valid email address.'
+  if (code.includes('operation-not-allowed')) {
+    return 'That sign-in method is not enabled yet. Turn it on in Firebase Console → Authentication → Sign-in method.'
+  }
+  if (code.includes('popup-closed-by-user') || code.includes('cancelled-popup-request')) {
+    return 'The sign-in window was closed before finishing. Try again.'
+  }
+  if (code.includes('popup-blocked')) return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.'
+  if (code.includes('account-exists-with-different-credential')) {
+    return 'That email already signed up with another method. Log in that way first, then link this provider.'
+  }
+  if (code.includes('requires-recent-login')) return 'For security, log in again before changing account details.'
+  if (code.includes('api-key-not-valid') || code.includes('invalid-api-key')) {
+    return 'Firebase rejected this project’s API key. Check Firebase Console → Project settings → Your apps for the correct web API key, and allow the Identity Toolkit API on it.'
+  }
+  if (code.includes('too-many-requests')) return 'Too many attempts. Wait a minute and try again.'
+  if (code.includes('network-request-failed')) return 'Network problem reaching Firebase. Check your connection and try again.'
   return message
 }
 
@@ -111,7 +127,16 @@ export default function AuthModal({
     setNotice('')
     setOauth(provider)
     try {
-      await signInWithOAuth(provider, destination)
+      const session = await signInWithOAuth(provider)
+      const meta = session.user.user_metadata
+      const sessionRole = (meta?.role as Role) ?? 'seller'
+      apiService.auth.signIn({
+        name: meta?.name ?? session.user.email?.split('@')[0] ?? 'Seller',
+        email: session.user.email ?? '',
+        role: sessionRole,
+        company: meta?.company,
+      })
+      finish(sessionRole)
     } catch (err) {
       setError(friendlyAuthError(err))
       setOauth(null)
@@ -154,23 +179,17 @@ export default function AuthModal({
     setLoading(true)
     try {
       if (mode === 'signup') {
-        const result = await signUpWithPassword({
+        const session = await signUpWithPassword({
           email: cleanEmail,
           password,
           name: name.trim() || cleanEmail.split('@')[0],
           company: company.trim() || undefined,
           role,
         })
-        if (result.kind === 'confirmation') {
-          setNotice('Account created. Check your inbox to confirm your email, then log in.')
-          setMode('login')
-          setLoading(false)
-          return
-        }
-        const meta = result.session.user.user_metadata
+        const meta = session.user.user_metadata
         apiService.auth.signIn({
           name: meta?.name ?? (name.trim() || cleanEmail.split('@')[0]),
-          email: result.session.user.email ?? cleanEmail,
+          email: session.user.email ?? cleanEmail,
           role: (meta?.role as Role) ?? role,
           company: meta?.company ?? (company.trim() || undefined),
         })
@@ -233,7 +252,7 @@ export default function AuthModal({
             </ul>
           </div>
           <div className="relative mt-6 flex items-center gap-2 text-[10px] text-slate-400">
-            <Lock className="h-3 w-3 text-emerald-400" /> Secured by Supabase Auth · 100% marketplace policy safe
+            <Lock className="h-3 w-3 text-emerald-400" /> Secured by Firebase Auth · 100% marketplace policy safe
           </div>
         </div>
 
@@ -409,7 +428,7 @@ export default function AuthModal({
               className="flex w-full items-center justify-center gap-2 rounded-lg maroon-btn py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {loading ? (
-                <><Loader2 className="h-4 w-4 animate-spin" /> {mode === 'reset' ? 'Sending reset link…' : 'Connecting to Supabase…'}</>
+                <><Loader2 className="h-4 w-4 animate-spin" /> {mode === 'reset' ? 'Sending reset link…' : 'Connecting to Firebase…'}</>
               ) : (
                 <>
                   {mode === 'signup' ? 'Create free account' : mode === 'login' ? 'Log in' : 'Send reset link'}
@@ -421,7 +440,7 @@ export default function AuthModal({
             <p className="text-[10px] leading-relaxed text-slate-500">
               {mode === 'signup'
                 ? 'By creating an account you agree to the Terms and Privacy Policy. Free plan: 1 store, 25 products, 10 orders a month.'
-                : 'Secured by Supabase Auth. Passwords are never stored by SafeDropship — only a session token in this browser.'}
+                : 'Secured by Firebase Auth. Your password is handled by Google Firebase — SafeDropship only stores a session token in this browser.'}
             </p>
           </form>
 

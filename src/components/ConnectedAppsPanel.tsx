@@ -23,7 +23,7 @@ export default function ConnectedAppsPanel() {
         <Plug className="w-5 h-5 text-maroon-500" />
         <div className="font-semibold">Connected Stores</div>
         <span className="ml-auto text-[10px] text-slate-500">
-          {loading ? 'Checking…' : `${connected.length}/${STORE_APPS.length} connected`} · Synced from Supabase
+          {loading ? 'Checking…' : `${connected.length}/${STORE_APPS.length} connected`} · Synced from Firestore
         </span>
       </div>
       <div className="text-xs text-slate-400 mb-4">

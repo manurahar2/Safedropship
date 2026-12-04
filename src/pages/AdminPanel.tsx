@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import PaymentGatewayConfig from '../components/PaymentGatewayConfig'
 import ReviewsModeration from '../components/ReviewsModeration'
-import { fetchDisputeTickets } from '../data/supabaseSync'
+import { fetchDisputeTickets } from '../data/cloudSync'
 import { Shield, Users, CheckCircle2, X, Sliders, Wallet, TrendingUp, Store, AlertTriangle } from 'lucide-react'
 
 export default function AdminPanel({ notify }: { notify?: (m: string) => void } = {}) {

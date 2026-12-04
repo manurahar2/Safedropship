@@ -1,4 +1,5 @@
-import { getValidSession, supabasePublishableKey, supabaseUrl } from './authService'
+import { getValidSession } from './authService'
+import { fetchUserField, patchUserProfile } from './firebase'
 import type { Order, ShippingAddress } from './apiService'
 
 export type RepackWarehouse = {
@@ -39,7 +40,6 @@ export type RepackLabel = {
   generatedAt: string
 }
 
-const METADATA_KEY = 'repack_routing'
 const localKey = (userId?: string) => (userId ? `safedropship.repack.${userId}` : 'safedropship.repack.local')
 
 export const REPACK_PRESETS: RepackWarehouse[] = [
@@ -125,48 +125,33 @@ function writeLocal(routing: RepackRouting, userId?: string) {
   }
 }
 
-function authHeaders(token: string) {
-  return {
-    apikey: supabasePublishableKey ?? '',
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  }
-}
+const withPresets = (): RepackRouting => ({
+  ...DEFAULT_REPACK_ROUTING,
+  warehouses: REPACK_PRESETS.map(item => ({ ...item })),
+})
 
-/** Loads routing settings from Supabase (auth user_metadata) with a browser fallback. */
+/** Loads routing settings from the Firestore profile with a browser fallback. */
 export async function loadRepackRouting(): Promise<{
   routing: RepackRouting
-  source: 'supabase' | 'local' | 'none'
+  source: 'cloud' | 'local' | 'none'
 }> {
   const session = await getValidSession()
-  if (session && supabaseUrl && supabasePublishableKey) {
-    try {
-      const res = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders(session.access_token) })
-      if (res.ok) {
-        const user = await res.json()
-        const stored = user?.user_metadata?.[METADATA_KEY]
-        if (stored) {
-          const routing = sanitize(stored)
-          writeLocal(routing, session.user.id)
-          return { routing, source: 'supabase' }
-        }
-        const local = readLocal(session.user.id)
-        if (local) return { routing: local, source: 'local' }
-        return { routing: { ...DEFAULT_REPACK_ROUTING, warehouses: REPACK_PRESETS.map(item => ({ ...item })) }, source: 'none' }
-      }
-    } catch {
-      /* fall through to local */
-    }
-    const local = readLocal(session.user.id)
-    return { routing: local ?? { ...DEFAULT_REPACK_ROUTING, warehouses: REPACK_PRESETS.map(item => ({ ...item })) }, source: local ? 'local' : 'none' }
+  if (!session) {
+    const local = readLocal()
+    return { routing: local ?? withPresets(), source: local ? 'local' : 'none' }
   }
-
-  const local = readLocal()
-  return { routing: local ?? { ...DEFAULT_REPACK_ROUTING, warehouses: REPACK_PRESETS.map(item => ({ ...item })) }, source: local ? 'local' : 'none' }
+  const stored = await fetchUserField<unknown>(session.user.id, 'repackRouting')
+  if (stored) {
+    const routing = sanitize(stored)
+    writeLocal(routing, session.user.id)
+    return { routing, source: 'cloud' }
+  }
+  const local = readLocal(session.user.id)
+  return { routing: local ?? withPresets(), source: local ? 'local' : 'none' }
 }
 
-/** Saves routing settings to Supabase for signed-in users; always mirrors to this browser. */
-export async function saveRepackRouting(routing: RepackRouting): Promise<'supabase' | 'local'> {
+/** Saves routing settings to Firestore for signed-in users; always mirrors to this browser. */
+export async function saveRepackRouting(routing: RepackRouting): Promise<'cloud' | 'local'> {
   const next = sanitize(routing)
   const session = await getValidSession()
   if (!session) {
@@ -174,16 +159,8 @@ export async function saveRepackRouting(routing: RepackRouting): Promise<'supaba
     return 'local'
   }
   writeLocal(next, session.user.id)
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'PUT',
-      headers: authHeaders(session.access_token),
-      body: JSON.stringify({ data: { [METADATA_KEY]: next } }),
-    })
-    return res.ok ? 'supabase' : 'local'
-  } catch {
-    return 'local'
-  }
+  const saved = await patchUserProfile(session.user.id, { repackRouting: next as unknown as Record<string, unknown> })
+  return saved ? 'cloud' : 'local'
 }
 
 export function warehouseAddressLines(warehouse: RepackWarehouse): string[] {

@@ -478,7 +478,7 @@ export function AppsView({ notify }: { notify: (m: string) => void }) {
   const handleSaved = (connection: AppConnection) => {
     setConnections(prev => [...prev.filter(item => item.appId !== connection.appId), connection])
     setModalApp(null)
-    notify(`${connection.name} connected · saved to Supabase`)
+    notify(`${connection.name} connected · saved to Firestore`)
   }
 
   const handleDisconnect = async (app: AppDefinition) => {

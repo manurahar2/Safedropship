@@ -1,13 +1,14 @@
 import { catalog, type CurrencyCode, type Product, type Routing } from './products'
+import { loadWorkspaceSnapshot, scheduleWorkspaceSync } from './workspaceSync'
 
 /**
  * SafeDropship data layer.
  *
  * Every read and write in the workspace goes through this module, so no
- * component ever touches storage directly. Today it is backed by browser
- * localStorage; moving to Supabase or Firebase only means replacing
- * `readPersisted()` / `writePersisted()` with table or document calls —
- * all mutations already funnel through the single `commit()` point.
+ * component ever touches storage directly. State is mirrored to browser
+ * localStorage for instant loads and to Cloud Firestore per account
+ * (`users/{uid}/products`, `users/{uid}/orders`) so it follows the user across
+ * devices — all mutations funnel through the single `commit()` point.
  */
 
 const STORAGE_KEY = 'safedropship.state.v2'
@@ -391,7 +392,28 @@ const listeners = new Set<() => void>()
 function commit(updater: (current: AppState) => AppState) {
   state = updater(state)
   writePersisted(state)
+  scheduleWorkspaceSync(state.products, state.orders)
   listeners.forEach(listener => listener())
+}
+
+/**
+ * Restores the signed-in account's products and orders from Firestore. Called
+ * once a session is confirmed; a brand-new account keeps the seeded demo data.
+ */
+export async function syncWorkspaceFromCloud(): Promise<void> {
+  if (typeof window === 'undefined') return
+  const remote = await loadWorkspaceSnapshot<Product, Order>()
+  if (!remote) return
+  const hasRemote = remote.products.length > 0 || remote.orders.length > 0
+  if (!hasRemote) {
+    // First sign-in on this account: publish the current workspace so it is durable.
+    scheduleWorkspaceSync(state.products, state.orders)
+    return
+  }
+  const nextProducts = remote.products.length > 0 ? remote.products : state.products
+  const nextOrders = remote.orders.length > 0 ? remote.orders : state.orders
+  if (JSON.stringify(nextProducts) === JSON.stringify(state.products) && JSON.stringify(nextOrders) === JSON.stringify(state.orders)) return
+  commit(current => ({ ...current, products: nextProducts, orders: nextOrders }))
 }
 
 const nextId = (prefix: string) => `${prefix}-${Date.now().toString(36).toUpperCase()}`

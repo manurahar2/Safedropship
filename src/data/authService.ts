@@ -1,67 +1,49 @@
 /**
- * Supabase Auth (GoTrue) client.
+ * Firebase Authentication client.
  *
- * Uses the public project URL + publishable key from VITE_ env vars only.
- * Session tokens live in localStorage; API keys never do.
+ * Email/password sign up, login, logout, password reset and social sign-in
+ * (Google, GitHub, Apple, Microsoft) all run through the Firebase SDK. Firebase
+ * persists the session itself; `readSession()` exposes a synchronous mirror of
+ * the signed-in user for components that render straight from storage.
  */
 
-export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-export const supabasePublishableKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+import {
+  confirmPasswordReset,
+  createUserWithEmailAndPassword,
+  GithubAuthProvider,
+  GoogleAuthProvider,
+  OAuthProvider as FirebaseOAuthProvider,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateEmail,
+  updatePassword as firebaseUpdatePassword,
+  updateProfile,
+  verifyPasswordResetCode,
+  type User,
+} from 'firebase/auth'
+import { auth, ensureUserProfile, fetchUserProfile, patchUserProfile, type UserProfile } from './firebase'
 
-export const authConfigured = Boolean(supabaseUrl && supabasePublishableKey)
+export const authConfigured = true
 
-export type SupabaseUser = {
+export type AuthUser = {
   id: string
   email?: string
   user_metadata?: { name?: string; company?: string; role?: string }
   app_metadata?: { role?: string; [key: string]: unknown }
 }
 
-export type SupabaseSession = {
-  access_token: string
-  refresh_token: string
+export type AuthSession = {
+  user: AuthUser
   expires_at: number
-  user: SupabaseUser
 }
 
 const SESSION_KEY = 'safedropship.auth.session'
 
 /** Fired when the signed-in session changes so plan/settings gating can refresh. */
 export const AUTH_CHANGED_EVENT = 'safedropship:auth-changed'
-
-function baseHeaders(token?: string) {
-  const headers: Record<string, string> = {
-    apikey: supabasePublishableKey ?? '',
-    'Content-Type': 'application/json',
-  }
-  if (token) headers.Authorization = `Bearer ${token}`
-  return headers
-}
-
-export function readSession(): SupabaseSession | null {
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as SupabaseSession
-    return parsed?.access_token ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function writeSession(session: SupabaseSession | null) {
-  try {
-    if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-    else window.localStorage.removeItem(SESSION_KEY)
-  } catch {
-    /* ignore */
-  }
-  try {
-    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
-  } catch {
-    /* ignore */
-  }
-}
 
 export type OAuthProvider = 'google' | 'github' | 'apple' | 'azure'
 
@@ -72,95 +54,128 @@ export const OAUTH_PROVIDERS: { id: OAuthProvider; label: string; hint: string }
   { id: 'azure', label: 'Microsoft', hint: 'Outlook & Microsoft 365' },
 ]
 
-function decodeJwtPayload(token: string): Record<string, unknown> {
-  const part = token.split('.')[1]
-  if (!part) return {}
-  const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+function providerFor(id: OAuthProvider) {
+  if (id === 'google') return new GoogleAuthProvider()
+  if (id === 'github') return new GithubAuthProvider()
+  if (id === 'apple') return new FirebaseOAuthProvider('apple.com')
+  return new FirebaseOAuthProvider('microsoft.com')
+}
+
+/* ------------------------------------------------------------------ session */
+
+export function readSession(): AuthSession | null {
   try {
-    const bytes = Uint8Array.from(atob(padded), char => char.charCodeAt(0))
-    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
+    const raw = window.localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as AuthSession
+    return parsed?.user?.id ? parsed : null
   } catch {
-    return {}
+    return null
   }
 }
 
-/** Builds a user object from the JWT Supabase returns in the URL fragment. */
-export function userFromAccessToken(token: string): SupabaseUser {
-  const payload = decodeJwtPayload(token)
-  return {
-    id: String(payload.sub ?? ''),
-    email: typeof payload.email === 'string' ? payload.email : undefined,
-    user_metadata: (payload.user_metadata as SupabaseUser['user_metadata']) ?? {},
-    app_metadata: (payload.app_metadata as SupabaseUser['app_metadata']) ?? {},
-  }
-}
-
-export type AuthRedirectResult = { session: SupabaseSession | null; error: string | null; recovery: boolean }
-
-/**
- * Reads the tokens Supabase appends to the URL after an OAuth or password
- * recovery redirect and stores the session. The fragment is removed so the
- * token never sits in the address bar or browser history.
- */
-export function consumeAuthRedirect(): AuthRedirectResult {
-  if (typeof window === 'undefined') return { session: null, error: null, recovery: false }
-  const raw = window.location.hash.replace(/^#/, '')
-  if (!raw) return { session: null, error: null, recovery: false }
-  const params = new URLSearchParams(raw)
-  const accessToken = params.get('access_token')
-  const error = params.get('error_description') || params.get('error')
-  const recovery = params.get('type') === 'recovery'
-  if (!accessToken && !error) return { session: null, error: null, recovery: false }
+let lastMirror = ''
+if (typeof window !== 'undefined') {
   try {
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    lastMirror = window.localStorage.getItem(SESSION_KEY) ?? ''
   } catch {
     /* ignore */
   }
-  if (error || !accessToken) {
-    return { session: null, error: error ?? 'Sign-in was cancelled. Please try again.', recovery }
-  }
-  const expiresIn = Number(params.get('expires_in') ?? 3600)
-  const session: SupabaseSession = {
-    access_token: accessToken,
-    refresh_token: params.get('refresh_token') ?? '',
-    expires_at: Number(params.get('expires_at')) || Math.floor(Date.now() / 1000) + expiresIn,
-    user: userFromAccessToken(accessToken),
-  }
-  writeSession(session)
-  return { session, error: null, recovery }
 }
 
-export function callbackUrl(path = '/dashboard'): string {
-  return `${window.location.origin}${path}`
-}
-
-/** Redirects to the Supabase OAuth consent screen for Google, GitHub, Apple or Microsoft. */
-export async function signInWithOAuth(provider: OAuthProvider, nextPath = '/dashboard'): Promise<void> {
-  if (!authConfigured) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.')
-  const url = `${supabaseUrl}/auth/v1/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${encodeURIComponent(callbackUrl(nextPath))}`
-  window.location.assign(url)
-}
-
-async function errorMessage(res: Response) {
+function writeSession(session: AuthSession | null) {
+  const serialized = session ? JSON.stringify(session) : ''
+  let changed = false
   try {
-    const body = await res.json()
-    return body.error_description || body.msg || body.message || body.error || `Request failed (${res.status})`
+    if (session) window.localStorage.setItem(SESSION_KEY, serialized)
+    else window.localStorage.removeItem(SESSION_KEY)
+    changed = serialized !== lastMirror
+    lastMirror = serialized
   } catch {
-    return `Request failed (${res.status})`
+    /* storage disabled — the in-memory SDK session still works */
+  }
+  if (!changed) return
+  try {
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
+  } catch {
+    /* ignore */
   }
 }
 
-async function request(path: string, init: RequestInit) {
-  if (!authConfigured) throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.')
-  const res = await fetch(`${supabaseUrl}${path}`, init)
-  if (!res.ok) throw new Error(await errorMessage(res))
-  return res.json()
+/* ----------------------------------------------------------- profile cache */
+
+type CachedProfile = { profile: UserProfile | null; at: number }
+const profileCache = new Map<string, CachedProfile>()
+const PROFILE_TTL_MS = 15_000
+
+export function invalidateProfile(uid?: string) {
+  if (uid) profileCache.delete(uid)
+  else profileCache.clear()
 }
 
-export type AuthResult =
-  | { kind: 'session'; session: SupabaseSession }
-  | { kind: 'confirmation'; user: SupabaseUser }
+async function profileFor(uid: string, force = false): Promise<UserProfile | null> {
+  const hit = profileCache.get(uid)
+  if (!force && hit && Date.now() - hit.at < PROFILE_TTL_MS) return hit.profile
+  const profile = await fetchUserProfile(uid)
+  profileCache.set(uid, { profile, at: Date.now() })
+  return profile
+}
+
+function toSession(user: User, profile: UserProfile | null): AuthSession {
+  return {
+    user: {
+      id: user.uid,
+      email: user.email ?? profile?.email ?? undefined,
+      user_metadata: {
+        name: profile?.displayName ?? user.displayName ?? undefined,
+        company: profile?.company ?? undefined,
+        role: profile?.role ?? 'seller',
+      },
+      app_metadata: { role: profile?.role ?? 'seller' },
+    },
+    expires_at: Date.now() + 60 * 60 * 1000,
+  }
+}
+
+async function currentUser(): Promise<User | null> {
+  try {
+    await auth.authStateReady()
+  } catch {
+    /* offline — fall through to whatever the SDK restored */
+  }
+  return auth.currentUser
+}
+
+/** Returns the signed-in session, or null for guests. */
+export async function getValidSession(): Promise<AuthSession | null> {
+  const user = await currentUser()
+  if (!user) {
+    writeSession(null)
+    return null
+  }
+  const profile = await profileFor(user.uid)
+  const session = toSession(user, profile)
+  writeSession(session)
+  return session
+}
+
+export function getCurrentUserId(): string | null {
+  return auth.currentUser?.uid ?? null
+}
+
+if (typeof window !== 'undefined') {
+  onAuthStateChanged(auth, user => {
+    if (!user) {
+      writeSession(null)
+      return
+    }
+    profileFor(user.uid)
+      .then(profile => writeSession(toSession(user, profile)))
+      .catch(() => writeSession(toSession(user, null)))
+  })
+}
+
+/* -------------------------------------------------------------- email auth */
 
 export async function signUpWithPassword(input: {
   email: string
@@ -168,125 +183,91 @@ export async function signUpWithPassword(input: {
   name: string
   company?: string
   role: string
-}): Promise<AuthResult> {
-  const data = await request('/auth/v1/signup', {
-    method: 'POST',
-    headers: baseHeaders(),
-    body: JSON.stringify({
-      email: input.email,
-      password: input.password,
-      data: { name: input.name, company: input.company, role: input.role },
-    }),
-  })
-
-  if (data?.access_token) {
-    const session: SupabaseSession = {
-      access_token: data.access_token,
-      refresh_token: data.refresh_token,
-      expires_at: data.expires_at ?? Math.floor(Date.now() / 1000) + (data.expires_in ?? 3600),
-      user: data.user,
+}): Promise<AuthSession> {
+  const credential = await createUserWithEmailAndPassword(auth, input.email, input.password)
+  const user = credential.user
+  if (input.name) {
+    try {
+      await updateProfile(user, { displayName: input.name })
+    } catch {
+      /* the Firestore profile below still carries the name */
     }
-    writeSession(session)
-    return { kind: 'session', session }
   }
-
-  return { kind: 'confirmation', user: data?.user ?? data }
-}
-
-export async function signInWithPassword(email: string, password: string): Promise<SupabaseSession> {
-  const data = await request('/auth/v1/token?grant_type=password', {
-    method: 'POST',
-    headers: baseHeaders(),
-    body: JSON.stringify({ email, password }),
+  await ensureUserProfile(user.uid, {
+    email: user.email ?? input.email,
+    displayName: input.name,
+    company: input.company,
+    role: input.role,
+    plan: 'free',
   })
-  const session: SupabaseSession = {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
-    expires_at: data.expires_at ?? Math.floor(Date.now() / 1000) + (data.expires_in ?? 3600),
-    user: data.user,
-  }
+  invalidateProfile(user.uid)
+  const session = toSession(user, await profileFor(user.uid, true))
   writeSession(session)
   return session
 }
 
-export async function refreshSession(session: SupabaseSession): Promise<SupabaseSession | null> {
+export async function signInWithPassword(email: string, password: string): Promise<AuthSession> {
+  const credential = await signInWithEmailAndPassword(auth, email, password)
+  const user = credential.user
+  const profile = await profileFor(user.uid, true)
+  const session = toSession(user, profile)
+  writeSession(session)
+  return session
+}
+
+/** Opens the provider popup and returns the signed-in session. */
+export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSession> {
+  const credential = await signInWithPopup(auth, providerFor(provider))
+  const user = credential.user
+  await ensureUserProfile(user.uid, {
+    email: user.email ?? undefined,
+    displayName: user.displayName ?? undefined,
+  })
+  invalidateProfile(user.uid)
+  const session = toSession(user, await profileFor(user.uid, true))
+  writeSession(session)
+  return session
+}
+
+export async function signOutUser(): Promise<void> {
   try {
-    const data = await request('/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST',
-      headers: baseHeaders(),
-      body: JSON.stringify({ refresh_token: session.refresh_token }),
-    })
-    const next: SupabaseSession = {
-      access_token: data.access_token,
-      refresh_token: data.refresh_token,
-      expires_at: data.expires_at ?? Math.floor(Date.now() / 1000) + (data.expires_in ?? 3600),
-      user: data.user,
-    }
-    writeSession(next)
-    return next
-  } catch {
+    await signOut(auth)
+  } finally {
+    invalidateProfile()
     writeSession(null)
-    return null
   }
 }
 
-/** Returns a valid session, refreshing it when it is close to expiry. */
-export async function getValidSession(): Promise<SupabaseSession | null> {
-  const session = readSession()
-  if (!session) return null
-  const now = Math.floor(Date.now() / 1000)
-  if (session.expires_at - now > 60) return session
-  return refreshSession(session)
-}
+/* ---------------------------------------------------------- password reset */
 
-export async function signOutSupabase(): Promise<void> {
-  const session = readSession()
-  writeSession(null)
-  if (!session || !authConfigured) return
-  try {
-    await fetch(`${supabaseUrl}/auth/v1/logout`, {
-      method: 'POST',
-      headers: baseHeaders(session.access_token),
-    })
-  } catch {
-    /* clearing the local session is enough to sign out */
-  }
-}
-
-export async function getAccessToken(): Promise<string | undefined> {
-  const session = await getValidSession()
-  return session?.access_token
-}
-
-/** Sends the real Supabase password-recovery email. */
+/** Sends the Firebase password-reset email; the link returns to /reset-password. */
 export async function requestPasswordReset(email: string, redirectPath = '/reset-password'): Promise<void> {
-  await request(`/auth/v1/recover?redirect_to=${encodeURIComponent(callbackUrl(redirectPath))}`, {
-    method: 'POST',
-    headers: baseHeaders(),
-    body: JSON.stringify({ email }),
-  })
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  await sendPasswordResetEmail(auth, email, { url: `${origin}${redirectPath}`, handleCodeInApp: false })
 }
 
-/** Sets a new password for the signed-in (or recovery) session. */
+/** Validates a reset link's one-time code and returns the account email. */
+export async function verifyResetCode(code: string): Promise<string> {
+  return verifyPasswordResetCode(auth, code)
+}
+
+/** Completes the reset: sets the new password for the code's account. */
+export async function resetPasswordWithCode(code: string, password: string): Promise<void> {
+  await confirmPasswordReset(auth, code, password)
+}
+
+/** Changes the password of the signed-in account. */
 export async function updatePassword(password: string): Promise<void> {
-  const session = await getValidSession()
-  if (!session) throw new Error('Open the reset link from your email again — this recovery session has expired.')
-  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: 'PUT',
-    headers: baseHeaders(session.access_token),
-    body: JSON.stringify({ password }),
-  })
-  if (!res.ok) throw new Error(await errorMessage(res))
+  const user = await currentUser()
+  if (!user) throw new Error('Open the reset link from your email again — this session has expired.')
+  await firebaseUpdatePassword(user, password)
 }
 
-/** Changes the signed-in account email through Supabase (confirmation email follows). */
+/** Changes the signed-in account email; Firebase may ask to re-authenticate first. */
 export async function updateAccountEmail(email: string): Promise<void> {
-  const session = await getValidSession()
-  if (!session) throw new Error('Sign in before changing your email address.')
-  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: 'PUT',
-    headers: baseHeaders(session.access_token),
-    body: JSON.stringify({ email }),
-  })
-  if (!res.ok) throw new Error(await errorMessage(res))
+  const user = await currentUser()
+  if (!user) throw new Error('Sign in before changing your email address.')
+  await updateEmail(user, email)
+  await patchUserProfile(user.uid, { email })
+  invalidateProfile(user.uid)
 }

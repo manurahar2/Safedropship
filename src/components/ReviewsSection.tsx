@@ -8,7 +8,7 @@ import {
   submitReview,
   type Review,
 } from '../data/reviewsService'
-import type { SupabaseSession } from '../data/authService'
+import type { AuthSession } from '../data/authService'
 
 function Stars({ value, size = 'w-4 h-4' }: { value: number; size?: string }) {
   return (
@@ -31,7 +31,7 @@ export default function ReviewsSection({
 }) {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'setup' | 'error'>('loading')
   const [reviews, setReviews] = useState<Review[]>([])
-  const [session, setSession] = useState<SupabaseSession | null>(null)
+  const [session, setSession] = useState<AuthSession | null>(null)
   const [myReview, setMyReview] = useState<Review | null>(null)
   const [rating, setRating] = useState(5)
   const [comment, setComment] = useState('')
@@ -51,7 +51,7 @@ export default function ReviewsSection({
       if (approved.ok) {
         setReviews(approved.data)
         setPhase('ready')
-      } else if (approved.error.reason === 'missing_table' || approved.error.reason === 'unconfigured') {
+      } else if (approved.error.reason === 'permission' || approved.error.reason === 'unconfigured') {
         setPhase('setup')
       } else {
         setPhase('error')
@@ -180,7 +180,7 @@ export default function ReviewsSection({
                 )}
                 <button type="submit" disabled={submitting} className="w-full py-2.5 rounded-lg maroon-btn text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  {submitting ? 'Saving to Supabase…' : myReview ? 'Resubmit for approval' : 'Submit review'}
+                  {submitting ? 'Saving to Firestore…' : myReview ? 'Resubmit for approval' : 'Submit review'}
                 </button>
                 <div className="text-[10px] text-slate-500 flex items-start gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" /> Posted from your verified account. Only approved reviews are public.

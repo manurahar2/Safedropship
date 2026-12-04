@@ -8,8 +8,8 @@ import {
 import { apiService } from '../data/apiService'
 import { useStore } from '../data/useStore'
 import {
-  getValidSession, requestPasswordReset, signOutSupabase, updateAccountEmail,
-  type SupabaseSession,
+  getValidSession, requestPasswordReset, signOutUser, updateAccountEmail,
+  type AuthSession,
 } from '../data/authService'
 import {
   disconnectApp, getConnectedApps, STORE_APPS, SUPPLIER_APPS,
@@ -44,10 +44,10 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
   const { plan, planId, requestUpgrade } = usePlan()
   const [tab, setTab] = useState<TabId>('account')
   const [settings, setSettings] = useState<AccountSettings | null>(null)
-  const [session, setSession] = useState<SupabaseSession | null>(null)
+  const [session, setSession] = useState<AuthSession | null>(null)
   const [connections, setConnections] = useState<AppConnection[]>([])
   const [routing, setRouting] = useState<RepackRouting | null>(null)
-  const [source, setSource] = useState<'supabase' | 'local' | 'default'>('default')
+  const [source, setSource] = useState<'cloud' | 'local' | 'default'>('default')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState('')
@@ -105,8 +105,8 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
         activeWarehouseId: settings.shipping.warehouseId || routing.activeWarehouseId,
         storeBrand: settings.shipping.packingSlipBranding.trim() || routing.storeBrand,
       })
-      if (savedTo === 'supabase' && nextRouting === 'local') {
-        setError('Settings saved, but the 3PL hub could not sync. Check your Supabase session.')
+      if (savedTo === 'cloud' && nextRouting === 'local') {
+        setError('Settings saved, but the 3PL hub could not sync. Check your Firestore connection.')
       }
     }
     apiService.auth.signIn({
@@ -116,9 +116,9 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
       company: settings.profile.brandName || undefined,
     })
     setSource(savedTo)
-    setNotice(savedTo === 'supabase'
-      ? 'Settings saved to your Supabase account.'
-      : 'Settings saved in this browser — sign in to sync them to Supabase.')
+    setNotice(savedTo === 'cloud'
+      ? 'Settings saved to your Firestore account.'
+      : 'Settings saved in this browser — sign in to sync them to Firestore.')
     notify('Settings saved')
     setSaving(false)
   }
@@ -139,9 +139,9 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
     setNotice('')
     try {
       await updateAccountEmail(emailDraft.trim())
-      setNotice('Confirmation sent by Supabase — open the link in that inbox to finish the change.')
+      setNotice('Confirmation sent by Firebase — open the link in that inbox to finish the change.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Supabase could not change the email address.')
+      setError(err instanceof Error ? err.message : 'Firebase could not change the email address.')
     }
     setBusy('')
   }
@@ -163,7 +163,7 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
 
   const logout = () => {
     apiService.auth.signOut()
-    void signOutSupabase()
+    void signOutUser()
     navigate('/')
   }
 
@@ -182,17 +182,17 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
   const brandingUnlocked = planAllows(planId, 'brandingSlip')
   const aiPricingUnlocked = planAllows(planId, 'aiPricing')
   const autoFulfillUnlocked = planAllows(planId, 'autoFulfillment')
-  const sourceLabel = source === 'supabase' ? 'Synced from Supabase' : source === 'local' ? 'Saved in this browser' : 'Not saved yet'
+  const sourceLabel = source === 'cloud' ? 'Synced from Firestore' : source === 'local' ? 'Saved in this browser' : 'Not saved yet'
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><Cog className="w-6 h-6 text-maroon-500" /> Settings</h1>
-          <p className="text-sm text-slate-400 mt-1">Account, stores, pricing, 3PL routing, automation and billing — saved per user in Supabase.</p>
+          <p className="text-sm text-slate-400 mt-1">Account, stores, pricing, 3PL routing, automation and billing — saved per user in Firebase.</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`text-[10px] font-semibold ${source === 'supabase' ? 'text-emerald-400' : 'text-slate-500'}`}>{sourceLabel}</span>
+          <span className={`text-[10px] font-semibold ${source === 'cloud' ? 'text-emerald-400' : 'text-slate-500'}`}>{sourceLabel}</span>
           <button onClick={() => { void save() }} disabled={saving} className="px-4 py-2.5 rounded-lg maroon-btn text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60">
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} {saving ? 'Saving…' : 'Save changes'}
           </button>
@@ -236,7 +236,7 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
           </Card>
 
           <Card icon={Mail} title="Email & security" desc={`Signed in as ${session?.user.email ?? 'guest'}.`}>
-            <Field label="Account email" hint="Supabase sends a confirmation link">
+            <Field label="Account email" hint="Firebase sends a confirmation link">
               <div className="flex gap-2">
                 <input value={emailDraft} onChange={e => setEmailDraft(e.target.value)} placeholder="you@store.com" className={inputCls} />
                 <button onClick={() => { void sendEmailChange() }} disabled={busy === 'email'} className="px-3 py-2.5 rounded-lg border border-glassborder text-[11px] font-semibold hover:bg-white/5 disabled:opacity-60 whitespace-nowrap">
@@ -254,7 +254,7 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
             </div>
             <Toggle
               label="Two-factor authentication"
-              note="Saved to your profile. Enrol your authenticator in Supabase MFA to enforce it at sign-in."
+              note="Saved to your profile. Enable multi-factor auth in Firebase Console → Authentication to enforce it at sign-in."
               checked={settings.profile.twoFactorEnabled}
               onChange={value => patch('profile', { twoFactorEnabled: value })}
             />
@@ -318,7 +318,7 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
                 )
               })}
             </div>
-            <div className="text-[10px] text-slate-500">Connected suppliers: {connectedSuppliers.length} · credentials are masked and stored per user in Supabase.</div>
+            <div className="text-[10px] text-slate-500">Connected suppliers: {connectedSuppliers.length} · credentials are masked and stored per user in Firestore.</div>
           </Card>
         </div>
       )}

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { appDefinition, CONNECTIONS_CHANGED_EVENT, connectedStorefronts, getConnectedApps, type AppConnection } from './appsService'
-import { getValidSession, supabasePublishableKey, supabaseUrl } from './authService'
+import { getValidSession } from './authService'
+import { fetchUserField, patchUserProfile } from './firebase'
 import { useStore } from './useStore'
 import type { Order } from './apiService'
 import type { Product } from './products'
 
 /**
  * Command Center numbers are derived from the signed-in user's own data:
- * marketplace connections saved in Supabase plus the orders that flow through
+ * marketplace connections saved in Firestore plus the orders that flow through
  * those stores. A brand-new account therefore starts at zero, not at demo numbers.
  */
 
@@ -105,7 +106,6 @@ export function computeDashboardMetrics({
   }
 }
 
-const METADATA_KEY = 'dashboard_metrics'
 const snapshotFallbackKey = (userId: string) => `safedropship.metrics.${userId}`
 
 export type DashboardSnapshot = { metrics: DashboardMetrics; syncedAt: string }
@@ -138,26 +138,12 @@ export async function loadDashboard(): Promise<{
   if (!session) return { signedIn: false, connections: [], snapshot: null }
 
   const connections = await getConnectedApps()
-  if (!supabaseUrl || !supabasePublishableKey) {
-    return { signedIn: true, connections, snapshot: readLocalSnapshot(session.user.id) }
-  }
-
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      headers: {
-        apikey: supabasePublishableKey,
-        Authorization: `Bearer ${session.access_token}`,
-      },
-    })
-    const user = res.ok ? await res.json() : null
-    const snapshot = normalizeSnapshot(user?.user_metadata?.[METADATA_KEY]) ?? readLocalSnapshot(session.user.id)
-    return { signedIn: true, connections, snapshot }
-  } catch {
-    return { signedIn: true, connections, snapshot: readLocalSnapshot(session.user.id) }
-  }
+  const stored = await fetchUserField<unknown>(session.user.id, 'dashboardMetrics')
+  const snapshot = normalizeSnapshot(stored) ?? readLocalSnapshot(session.user.id)
+  return { signedIn: true, connections, snapshot }
 }
 
-/** Persists the user's live counts in Supabase so the next login shows the same numbers. */
+/** Persists the user's live counts in Firestore so the next login shows the same numbers. */
 export async function saveDashboardSnapshot(metrics: DashboardMetrics): Promise<string | null> {
   const session = await getValidSession()
   if (!session) return null
@@ -167,21 +153,10 @@ export async function saveDashboardSnapshot(metrics: DashboardMetrics): Promise<
   } catch {
     /* ignore */
   }
-  if (!supabaseUrl || !supabasePublishableKey) return null
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'PUT',
-      headers: {
-        apikey: supabasePublishableKey,
-        Authorization: `Bearer ${session.access_token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ data: { [METADATA_KEY]: snapshot } }),
-    })
-    return res.ok ? snapshot.syncedAt : null
-  } catch {
-    return null
-  }
+  const saved = await patchUserProfile(session.user.id, {
+    dashboardMetrics: snapshot as unknown as Record<string, unknown>,
+  })
+  return saved ? snapshot.syncedAt : null
 }
 
 export type DashboardState = {
@@ -191,7 +166,7 @@ export type DashboardState = {
   syncedAt: string | null
 }
 
-/** Live metrics for the mounted workspace, re-synced to Supabase after changes settle. */
+/** Live metrics for the mounted workspace, re-synced to Firestore after changes settle. */
 export function useDashboardMetrics(): DashboardState {
   const { orders, products } = useStore()
   const [connections, setConnections] = useState<AppConnection[]>([])

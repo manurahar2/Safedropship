@@ -39,7 +39,7 @@ export default function UpgradeModal({
         <div className="px-5 pt-4">
           <div className="flex flex-wrap gap-2 text-[10px] text-slate-400">
             <span className="px-2 py-0.5 rounded-full border border-glassborder bg-navy-900/60">Limits are enforced by your account plan</span>
-            <span className="px-2 py-0.5 rounded-full border border-glassborder bg-navy-900/60">Plan saved to Supabase</span>
+            <span className="px-2 py-0.5 rounded-full border border-glassborder bg-navy-900/60">Plan saved to Firestore</span>
           </div>
         </div>
 

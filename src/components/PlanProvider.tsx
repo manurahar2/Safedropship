@@ -61,9 +61,9 @@ export default function PlanProvider({ children }: { children: React.ReactNode }
     setPlanId(nextPlanId)
     setSavingPlan(false)
     setUpgradeMessage(
-      source === 'supabase'
-        ? 'Plan updated and saved to your Supabase account.'
-        : 'Plan saved in this browser — sign in to sync it to Supabase.',
+      source === 'cloud'
+        ? 'Plan updated and saved to your Firestore account.'
+        : 'Plan saved in this browser — sign in to sync it to Firestore.',
     )
     window.setTimeout(() => setUpgradeOpen(false), 1200)
   }

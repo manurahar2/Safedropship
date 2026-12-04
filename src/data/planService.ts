@@ -1,4 +1,5 @@
-import { getValidSession, supabasePublishableKey, supabaseUrl } from './authService'
+import { getValidSession } from './authService'
+import { fetchUserField, patchUserProfile } from './firebase'
 
 /**
  * Five subscription tiers. The limits and features here are the single source
@@ -147,7 +148,6 @@ export function planLimitLine(plan: Plan): string {
   return `${limitLabel(plan.maxStores)} stores · ${limitLabel(plan.maxOrdersPerMonth)} orders/mo · ${limitLabel(plan.maxProducts)} products · ${sync}`
 }
 
-const METADATA_KEY = 'plan'
 const localKey = (userId?: string) => (userId ? `safedropship.plan.${userId}` : 'safedropship.plan.local')
 
 function readLocal(userId?: string): PlanId | null {
@@ -166,56 +166,29 @@ function writeLocal(planId: PlanId, userId?: string) {
   }
 }
 
-function authHeaders(token: string) {
-  return {
-    apikey: supabasePublishableKey ?? '',
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  }
-}
-
-/** Plan is stored per user in Supabase auth metadata, browser copy as fallback. */
-export async function loadPlan(): Promise<{ planId: PlanId; signedIn: boolean; source: 'supabase' | 'local' | 'default' }> {
+/** Plan is stored on the user's Firestore profile, browser copy as fallback. */
+export async function loadPlan(): Promise<{ planId: PlanId; signedIn: boolean; source: 'cloud' | 'local' | 'default' }> {
   const session = await getValidSession()
   if (!session) {
     const local = readLocal()
     return { planId: local ?? 'free', signedIn: false, source: local ? 'local' : 'default' }
   }
-  if (supabaseUrl && supabasePublishableKey) {
-    try {
-      const res = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders(session.access_token) })
-      if (res.ok) {
-        const user = await res.json()
-        const stored = normalizePlanId(user?.user_metadata?.[METADATA_KEY])
-        if (stored) {
-          writeLocal(stored, session.user.id)
-          return { planId: stored, signedIn: true, source: 'supabase' }
-        }
-      }
-    } catch {
-      /* fall through to local */
-    }
+  const stored = normalizePlanId(await fetchUserField<unknown>(session.user.id, 'plan'))
+  if (stored) {
+    writeLocal(stored, session.user.id)
+    return { planId: stored, signedIn: true, source: 'cloud' }
   }
   const local = readLocal(session.user.id)
   return { planId: local ?? 'free', signedIn: true, source: local ? 'local' : 'default' }
 }
 
-export async function savePlan(planId: PlanId): Promise<'supabase' | 'local'> {
+export async function savePlan(planId: PlanId): Promise<'cloud' | 'local'> {
   const session = await getValidSession()
   if (!session) {
     writeLocal(planId)
     return 'local'
   }
   writeLocal(planId, session.user.id)
-  if (!supabaseUrl || !supabasePublishableKey) return 'local'
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'PUT',
-      headers: authHeaders(session.access_token),
-      body: JSON.stringify({ data: { [METADATA_KEY]: planId } }),
-    })
-    return res.ok ? 'supabase' : 'local'
-  } catch {
-    return 'local'
-  }
+  const saved = await patchUserProfile(session.user.id, { plan: planId })
+  return saved ? 'cloud' : 'local'
 }

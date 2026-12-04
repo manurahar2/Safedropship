@@ -21,7 +21,7 @@ export default function RepackRoutingPanel({
   onClose: () => void
 }) {
   const [routing, setRouting] = useState<RepackRouting | null>(null)
-  const [source, setSource] = useState<'supabase' | 'local' | 'none'>('none')
+  const [source, setSource] = useState<'cloud' | 'local' | 'none'>('none')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -53,9 +53,9 @@ export default function RepackRoutingPanel({
     try {
       const savedTo = await saveRepackRouting(next)
       setSource(savedTo)
-      notify(savedTo === 'supabase'
-        ? `${message} · saved to your Supabase account`
-        : `${message} · saved in this browser (sign in to sync to Supabase)`)
+      notify(savedTo === 'cloud'
+        ? `${message} · saved to your Firestore account`
+        : `${message} · saved in this browser (sign in to sync to Firestore)`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save warehouse routing.')
     } finally {
@@ -170,7 +170,7 @@ export default function RepackRoutingPanel({
                 {routing.enabled ? 'Routing active' : 'Routing off'}
               </span>
               <span className="px-2 py-0.5 rounded-full border border-glassborder bg-navy-900/60 text-slate-300">
-                {source === 'supabase' ? 'Synced from Supabase' : source === 'local' ? 'Saved in this browser' : 'Not saved yet'}
+                {source === 'cloud' ? 'Synced from Firestore' : source === 'local' ? 'Saved in this browser' : 'Not saved yet'}
               </span>
               {saving && <span className="text-slate-400 flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> saving…</span>}
             </div>

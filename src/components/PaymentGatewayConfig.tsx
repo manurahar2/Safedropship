@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Cloud, CreditCard, Database, KeyRound, Plug, ShieldCheck, TestTube2 } from 'lucide-react'
+import { auth, fetchUserProfile, firebaseConfig } from '../data/firebase'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 const razorpayKeyId = import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined
 const paypalClientId = import.meta.env.VITE_PAYPAL_CLIENT_ID as string | undefined
 
@@ -20,35 +19,43 @@ function StatusBadge({ configured, label }: { configured: boolean; label?: strin
   )
 }
 
-function MaskedValue({ value }: { value?: string }) {
-  return <span className="font-mono text-xs text-slate-300">{mask(value)}</span>
+function MaskedValue({ value, raw = false }: { value?: string; raw?: boolean }) {
+  return <span className="font-mono text-xs text-slate-300">{raw ? value ?? '—' : mask(value)}</span>
 }
 
 export default function PaymentGatewayConfig({ notify }: { notify?: (m: string) => void }) {
-  const [supabaseSync, setSupabaseSync] = useState(() => {
+  const [cloudSync, setCloudSync] = useState(() => {
     try { return window.localStorage.getItem('safedropship.gateway.sync') === 'true' } catch { return false }
   })
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<string | null>(null)
 
   useEffect(() => {
-    try { window.localStorage.setItem('safedropship.gateway.sync', String(supabaseSync)) } catch { /* ignore */ }
-  }, [supabaseSync])
+    try { window.localStorage.setItem('safedropship.gateway.sync', String(cloudSync)) } catch { /* ignore */ }
+  }, [cloudSync])
 
   const testSync = async () => {
     setTesting(true)
     setTestResult(null)
-    await new Promise(r => setTimeout(r, 900))
-    if (!supabaseUrl || !supabaseAnonKey) {
-      setTestResult('Supabase env vars missing — staying on localStorage offline fallback.')
-    } else {
-      setTestResult('Cloud database reachable · synced snapshot · localStorage kept as fallback.')
+    try {
+      const uid = auth.currentUser?.uid
+      if (!uid) {
+        setTestResult('Cloud Firestore ready — sign in to sync your workspace.')
+      } else {
+        const profile = await fetchUserProfile(uid)
+        setTestResult(profile
+          ? 'Cloud Firestore reachable · profile synced · localStorage kept as fallback.'
+          : 'Cloud Firestore reachable — no saved profile yet, it is created on your next save.')
+      }
+    } catch {
+      setTestResult('Could not reach Cloud Firestore. Check your connection and security rules.')
+    } finally {
+      setTesting(false)
+      notify?.('Cloud database test complete')
     }
-    setTesting(false)
-    notify?.('Cloud database test complete')
   }
 
-  const row = (icon: any, title: string, configured: boolean, masked: string, note: string, secret = false) => (
+  const row = (icon: any, title: string, configured: boolean, value: string, note: string, secret = false, raw = false) => (
     <div className="rounded-lg bg-navy-900/50 border border-glassborder p-4 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">
@@ -57,7 +64,7 @@ export default function PaymentGatewayConfig({ notify }: { notify?: (m: string) 
         <StatusBadge configured={configured} label={secret ? 'Server-side only' : undefined} />
       </div>
       <div className="flex items-center justify-between gap-3 text-xs">
-        <MaskedValue value={configured ? masked : undefined} />
+        <MaskedValue value={configured ? value : undefined} raw={raw} />
         <span className="text-[10px] text-slate-500">{note}</span>
       </div>
     </div>
@@ -74,19 +81,19 @@ export default function PaymentGatewayConfig({ notify }: { notify?: (m: string) 
         Public keys are read from <code className="text-slate-200">import.meta.env</code> (<code className="text-slate-200">VITE_*</code>). Secret keys stay server-side only and are never shipped to the client.
       </p>
 
-      {row(<Database className="w-4 h-4 text-slateblue-500" />, 'Supabase — Cloud Database', Boolean(supabaseUrl && supabaseAnonKey), supabaseUrl ?? '', 'URL + Anon Key from env', false)}
+      {row(<Database className="w-4 h-4 text-slateblue-500" />, 'Firebase — Cloud Firestore', true, firebaseConfig.projectId, 'Firestore project · auth + database', false, true)}
       <div className="flex flex-wrap items-center gap-3 px-1">
         <label className="flex items-center gap-2 text-xs text-slate-300">
           <input
             type="checkbox"
-            checked={supabaseSync}
-            onChange={e => setSupabaseSync(e.target.checked)}
+            checked={cloudSync}
+            onChange={e => setCloudSync(e.target.checked)}
             className="accent-maroon-600"
           />
           Test & Sync Cloud Database (localStorage fallback always on)
         </label>
         <button
-          onClick={testSync}
+          onClick={() => { void testSync() }}
           disabled={testing}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slateblue-500/40 bg-slateblue-600/15 text-slateblue-500 text-xs font-semibold hover:bg-slateblue-600/25 disabled:opacity-60"
         >
@@ -105,7 +112,7 @@ export default function PaymentGatewayConfig({ notify }: { notify?: (m: string) 
       {row(<KeyRound className="w-4 h-4 text-amber-400" />, 'CJ Dropshipping / Supplier API Key', false, '', 'Secret — server-side only', true)}
 
       <div className="flex items-center gap-2 text-[10px] text-slate-500">
-        <Cloud className="w-3 h-3" /> Cloud sync uses Supabase REST when configured; localStorage is always the offline fallback.
+        <Cloud className="w-3 h-3" /> Workspace data syncs to Cloud Firestore for the signed-in account; localStorage is always the offline fallback.
       </div>
     </div>
   )

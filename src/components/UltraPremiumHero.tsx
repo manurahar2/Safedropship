@@ -6,7 +6,7 @@ import { planLimitLine } from '../data/planService'
 
 const trustPoints = [
   { icon: ShieldCheck, title: 'Blind-shipping enforced', note: 'No logo · no invoice · no insert' },
-  { icon: Lock, title: 'Supabase-secured accounts', note: 'Password + social OAuth' },
+  { icon: Lock, title: 'Firebase-secured accounts', note: 'Password + social sign-in' },
   { icon: BadgeCheck, title: '12,000 verified factories', note: '5-point blind-safe audit' },
   { icon: Truck, title: 'Valid-tracking gatekeeper', note: 'Live carrier scan required' },
   { icon: Globe2, title: '14 sourcing hubs', note: 'CN · IN · KR · JP · US · UK' },

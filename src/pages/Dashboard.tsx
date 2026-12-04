@@ -36,8 +36,8 @@ import SettingsPage from './SettingsPage'
 import UltraPremiumHero from '../components/UltraPremiumHero'
 import { usePlan } from '../data/planContext'
 import DisputeCenter, { type DisputeTicket } from '../components/DisputeCenter'
-import { fetchDisputeTickets, insertDisputeTicket } from '../data/supabaseSync'
-import { signOutSupabase } from '../data/authService'
+import { fetchDisputeTickets, insertDisputeTicket } from '../data/cloudSync'
+import { signOutUser } from '../data/authService'
 import { RoutePill, ShipFromToBar } from '../components/ShippingProvider'
 import {
   AppsView, BrandsView, CartView, CommunityView, FactoriesView,
@@ -221,7 +221,7 @@ export default function Dashboard() {
                 <div className="text-[10px] text-slate-400">{auth.role === 'prep' ? '3PL Partner' : auth.role === 'supplier' ? 'Verified Supplier' : 'Seller'}</div>
               </div>
               <div className="w-9 h-9 rounded-full bg-gradient-to-br from-maroon-600 to-slateblue-600 flex items-center justify-center text-xs font-bold">{initials}</div>
-              <button onClick={() => { apiService.auth.signOut(); void signOutSupabase(); navigate('/') }} className="text-[11px] text-slate-400 hover:text-white px-1" title={auth.email}>Sign out</button>
+              <button onClick={() => { apiService.auth.signOut(); void signOutUser(); navigate('/') }} className="text-[11px] text-slate-400 hover:text-white px-1" title={auth.email}>Sign out</button>
             </div>
           ) : (
             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-maroon-600 to-slateblue-600 flex items-center justify-center text-sm font-bold">SD</div>
@@ -422,7 +422,7 @@ function CommandCenter({ role, notify, dashboard, name, onNavigate }: { role: Ro
       <SectionHead title="Command Center" sub={`${roleLabel} · live counts for your account`}
         right={
           <div className="px-3 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wide border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
-            {loading ? 'Loading live data…' : signedIn ? `Supabase sync${lastSynced ? ` · ${lastSynced}` : ''}` : 'Sign in to sync'}
+            {loading ? 'Loading live data…' : signedIn ? `Firestore sync${lastSynced ? ` · ${lastSynced}` : ''}` : 'Sign in to sync'}
           </div>
         } />
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -495,7 +495,7 @@ function CommandCenter({ role, notify, dashboard, name, onNavigate }: { role: Ro
 
       <div className="grid md:grid-cols-3 gap-4">
         {[
-          { t: '24/7 Cloud Sync', d: metrics.connectedStores > 0 ? `${metrics.connectedStores} store${metrics.connectedStores === 1 ? '' : 's'} synced${lastSynced ? ` at ${lastSynced}` : ' from Supabase'}` : 'No store connected yet', icon: RefreshCw, c: 'text-emerald-400' },
+          { t: '24/7 Cloud Sync', d: metrics.connectedStores > 0 ? `${metrics.connectedStores} store${metrics.connectedStores === 1 ? '' : 's'} synced${lastSynced ? ` at ${lastSynced}` : ' from Firestore'}` : 'No store connected yet', icon: RefreshCw, c: 'text-emerald-400' },
           { t: 'Valid-Tracking Gatekeeper', d: `${metrics.awaitingTracking} tracking number${metrics.awaitingTracking === 1 ? '' : 's'} awaiting live carrier scan`, icon: ShieldCheck, c: 'text-slateblue-500' },
           { t: 'Stock Buffer', d: `${metrics.lowStockListings} listing${metrics.lowStockListings === 1 ? '' : 's'} paused · supplier stock below 5 units`, icon: AlertTriangle, c: 'text-amber-400' },
         ].map(x => {

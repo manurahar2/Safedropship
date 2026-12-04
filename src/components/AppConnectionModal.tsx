@@ -103,7 +103,7 @@ export default function AppConnectionModal({
           )}
           {done && (
             <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Connected and saved to your Supabase account.
+              <CheckCircle2 className="w-3.5 h-3.5" /> Connected and saved to your Firestore account.
             </div>
           )}
 
@@ -113,12 +113,12 @@ export default function AppConnectionModal({
             className="w-full py-2.5 rounded-lg maroon-btn text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
-            {loading ? 'Saving to Supabase…' : done ? 'Connected' : 'Connect & Login'}
+            {loading ? 'Saving to Firestore…' : done ? 'Connected' : 'Connect & Login'}
           </button>
 
           <div className="text-[10px] text-slate-500 leading-relaxed flex items-start gap-2">
             <Lock className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
-            Credentials are sent over TLS to Supabase and stored per user in your account. Only a masked hint is shown here — the full token is never displayed again.
+            Credentials are sent over TLS to Firestore and stored per user in your account. Only a masked hint is shown here — the full token is never displayed again.
           </div>
         </form>
       </div>

@@ -1,8 +1,9 @@
-import { getValidSession, supabasePublishableKey, supabaseUrl } from './authService'
+import { getValidSession } from './authService'
+import { fetchUserField, patchUserProfile } from './firebase'
 
 /**
- * Per-user workspace settings. Everything is stored in the Supabase auth
- * user's metadata (`account_settings`) so it follows the account across
+ * Per-user workspace settings. Everything is stored on the Firestore profile
+ * document (`users/{uid}.accountSettings`) so it follows the account across
  * devices, with a browser copy as the offline fallback.
  */
 
@@ -67,7 +68,6 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   updatedAt: null,
 }
 
-const METADATA_KEY = 'account_settings'
 const localKey = (userId?: string) => (userId ? `safedropship.settings.${userId}` : 'safedropship.settings.local')
 
 const num = (value: unknown, fallback: number) => {
@@ -141,45 +141,27 @@ function writeLocal(settings: AccountSettings, userId?: string) {
   }
 }
 
-function authHeaders(token: string) {
-  return {
-    apikey: supabasePublishableKey ?? '',
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  }
-}
-
 export async function loadAccountSettings(): Promise<{
   settings: AccountSettings
-  source: 'supabase' | 'local' | 'default'
+  source: 'cloud' | 'local' | 'default'
 }> {
   const session = await getValidSession()
-  if (session && supabaseUrl && supabasePublishableKey) {
-    try {
-      const res = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders(session.access_token) })
-      if (res.ok) {
-        const user = await res.json()
-        const stored = user?.user_metadata?.[METADATA_KEY]
-        if (stored) {
-          const settings = sanitizeSettings(stored)
-          writeLocal(settings, session.user.id)
-          return { settings, source: 'supabase' }
-        }
-        const local = readLocal(session.user.id)
-        return { settings: local ?? DEFAULT_ACCOUNT_SETTINGS, source: local ? 'local' : 'default' }
-      }
-    } catch {
-      /* fall through to local */
-    }
-    const local = readLocal(session.user.id)
+  if (!session) {
+    const local = readLocal()
     return { settings: local ?? DEFAULT_ACCOUNT_SETTINGS, source: local ? 'local' : 'default' }
   }
-  const local = readLocal(session?.user.id)
+  const stored = await fetchUserField<unknown>(session.user.id, 'accountSettings')
+  if (stored) {
+    const settings = sanitizeSettings(stored)
+    writeLocal(settings, session.user.id)
+    return { settings, source: 'cloud' }
+  }
+  const local = readLocal(session.user.id)
   return { settings: local ?? DEFAULT_ACCOUNT_SETTINGS, source: local ? 'local' : 'default' }
 }
 
-/** Saves settings + the display name/brand to the signed-in user's Supabase metadata. */
-export async function saveAccountSettings(settings: AccountSettings): Promise<'supabase' | 'local'> {
+/** Saves settings + the display name/brand to the signed-in user's Firestore profile. */
+export async function saveAccountSettings(settings: AccountSettings): Promise<'cloud' | 'local'> {
   const next: AccountSettings = { ...sanitizeSettings(settings), updatedAt: new Date().toISOString() }
   const session = await getValidSession()
   if (!session) {
@@ -187,22 +169,11 @@ export async function saveAccountSettings(settings: AccountSettings): Promise<'s
     return 'local'
   }
   writeLocal(next, session.user.id)
-  if (!supabaseUrl || !supabasePublishableKey) return 'local'
-  try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'PUT',
-      headers: authHeaders(session.access_token),
-      body: JSON.stringify({
-        data: {
-          [METADATA_KEY]: next,
-          name: next.profile.fullName || undefined,
-          company: next.profile.brandName || undefined,
-          phone: next.profile.phone || undefined,
-        },
-      }),
-    })
-    return res.ok ? 'supabase' : 'local'
-  } catch {
-    return 'local'
-  }
+
+  const patch: Record<string, unknown> = { accountSettings: next }
+  if (next.profile.fullName) patch.displayName = next.profile.fullName
+  if (next.profile.brandName) patch.company = next.profile.brandName
+
+  const saved = await patchUserProfile(session.user.id, patch)
+  return saved ? 'cloud' : 'local'
 }

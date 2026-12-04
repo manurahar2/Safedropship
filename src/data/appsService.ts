@@ -1,4 +1,5 @@
-import { getValidSession, supabasePublishableKey, supabaseUrl } from './authService'
+import { getValidSession } from './authService'
+import { fetchUserField, patchUserProfile } from './firebase'
 
 export type AppId =
   | 'amazon-us'
@@ -200,31 +201,20 @@ function writeFallback(userId: string, connections: AppConnection[]) {
   }
 }
 
-function authHeaders(token: string) {
-  return {
-    apikey: supabasePublishableKey ?? '',
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  }
-}
-
-async function fetchUserConnections(token: string): Promise<AppConnection[] | null> {
-  if (!supabaseUrl || !supabasePublishableKey) return null
+async function fetchUserConnections(uid: string): Promise<AppConnection[] | null> {
   try {
-    const res = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders(token) })
-    if (!res.ok) return null
-    const user = await res.json()
-    return normalizeConnections(user?.user_metadata?.connected_apps)
+    const stored = await fetchUserField<unknown>(uid, 'connectedApps')
+    return normalizeConnections(stored ?? [])
   } catch {
     return null
   }
 }
 
-/** Connected apps are stored per user in Supabase (auth.users user_metadata). */
+/** Connected apps are stored per user on the Firestore profile document. */
 export async function getConnectedApps(): Promise<AppConnection[]> {
   const session = await getValidSession()
   if (!session) return []
-  const remote = await fetchUserConnections(session.access_token)
+  const remote = await fetchUserConnections(session.user.id)
   if (remote) {
     writeFallback(session.user.id, remote)
     return remote
@@ -251,18 +241,11 @@ export async function saveConnection(input: {
     connectedAt: new Date().toISOString(),
   }
 
-  const current = (await fetchUserConnections(session.access_token)) ?? readFallback(session.user.id)
+  const current = (await fetchUserConnections(session.user.id)) ?? readFallback(session.user.id)
   const next = [...current.filter(item => item.appId !== connection.appId), connection]
 
-  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: 'PUT',
-    headers: authHeaders(session.access_token),
-    body: JSON.stringify({ data: { connected_apps: next } }),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.msg || body.message || body.error_description || 'Supabase could not save the connection.')
-  }
+  const saved = await patchUserProfile(session.user.id, { connectedApps: next })
+  if (!saved) throw new Error('Firestore could not save the connection. Check your network and try again.')
   writeFallback(session.user.id, next)
   announceConnectionsChanged()
   return connection
@@ -271,13 +254,9 @@ export async function saveConnection(input: {
 export async function disconnectApp(appId: AppId): Promise<AppConnection[]> {
   const session = await getValidSession()
   if (!session) return []
-  const current = (await fetchUserConnections(session.access_token)) ?? readFallback(session.user.id)
+  const current = (await fetchUserConnections(session.user.id)) ?? readFallback(session.user.id)
   const next = current.filter(item => item.appId !== appId)
-  await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: 'PUT',
-    headers: authHeaders(session.access_token),
-    body: JSON.stringify({ data: { connected_apps: next } }),
-  })
+  await patchUserProfile(session.user.id, { connectedApps: next })
   writeFallback(session.user.id, next)
   announceConnectionsChanged()
   return next

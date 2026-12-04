@@ -10,7 +10,7 @@ import {
   type ReviewFailure,
   type ReviewStatus,
 } from '../data/reviewsService'
-import type { SupabaseSession } from '../data/authService'
+import type { AuthSession } from '../data/authService'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })
 const statusChip: Record<ReviewStatus, string> = {
@@ -29,12 +29,13 @@ function Stars({ value }: { value: number }) {
   )
 }
 
-const ROLE_SQL = `update auth.users
-   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
- where email = 'owner@your-domain.com';`
+const ADMIN_SETUP = `// Firebase Console → Firestore → users/{your-uid}
+{
+  "role": "admin"
+}`
 
 export default function ReviewsModeration({ notify }: { notify: (m: string) => void }) {
-  const [session, setSession] = useState<SupabaseSession | null>(null)
+  const [session, setSession] = useState<AuthSession | null>(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<ReviewFailure | null>(null)
   const [reviews, setReviews] = useState<Review[]>([])
@@ -122,10 +123,10 @@ export default function ReviewsModeration({ notify }: { notify: (m: string) => v
           </div>
           <p className="text-slate-400">This account is not a moderator yet. Two one-time steps unlock the queue:</p>
           <ol className="list-decimal list-inside space-y-1 text-slate-400">
-            <li>Run <code className="text-slate-200">supabase/reviews.sql</code> in the Supabase SQL editor.</li>
-            <li>Grant your account the moderator role, then sign out and back in.</li>
+            <li>Publish the rules in <code className="text-slate-200">firestore.rules</code>.</li>
+            <li>Set <code className="text-slate-200">role: "admin"</code> on your profile document, then reload.</li>
           </ol>
-          <pre className="overflow-x-auto rounded-lg bg-navy-950/70 border border-glassborder p-3 text-[10px] leading-relaxed text-slate-300">{ROLE_SQL}</pre>
+          <pre className="overflow-x-auto rounded-lg bg-navy-950/70 border border-glassborder p-3 text-[10px] leading-relaxed text-slate-300">{ADMIN_SETUP}</pre>
         </div>
       )}
 
@@ -133,8 +134,8 @@ export default function ReviewsModeration({ notify }: { notify: (m: string) => v
         <div className="rounded-lg bg-amber-500/10 border border-amber-500/40 p-3 text-[11px] text-amber-200">
           <div className="font-semibold mb-1">Moderation queue unavailable</div>
           <div className="text-amber-200/80">{failure.message}</div>
-          {failure.reason === 'missing_table' && (
-            <div className="mt-2 text-amber-200/70">Run <code>supabase/reviews.sql</code> in the Supabase SQL editor, then reload.</div>
+          {failure.reason === 'permission' && (
+            <div className="mt-2 text-amber-200/70">Publish <code>firestore.rules</code> so this account can read the moderation queue, then reload.</div>
           )}
         </div>
       )}
