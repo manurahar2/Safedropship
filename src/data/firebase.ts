@@ -11,7 +11,7 @@ import { getAuth } from 'firebase/auth'
 import { collection, doc, getDoc, getFirestore, setDoc } from 'firebase/firestore'
 
 export const firebaseConfig = {
-  apiKey: 'AIzaSyBbdPawzHYkTkL6wnBxkU1xh7ShORKkZgA',
+  apiKey: 'AIzaSyBbdPawzHYkTkL6WnBxkU1xh7ShORKkZgA',
   authDomain: 'safedropship.firebaseapp.com',
   projectId: 'safedropship',
   storageBucket: 'safedropship.firebasestorage.app',
