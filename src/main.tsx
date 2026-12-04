@@ -8,10 +8,12 @@ import Dashboard from './pages/Dashboard'
 import ProductIntelligence from './pages/ProductIntelligence'
 import AdminPanel from './pages/AdminPanel'
 import ResetPassword from './pages/ResetPassword'
+import SubscribePage from './pages/SubscribePage'
 import { ShippingProvider } from './components/ShippingProvider'
 import AuthBoot from './components/AuthBoot'
 import PlanProvider from './components/PlanProvider'
 import RequireAuth from './components/RequireAuth'
+import SubscriptionGate from './components/SubscriptionGate'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -22,7 +24,11 @@ createRoot(document.getElementById('root')!).render(
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/reset-password" element={<ResetPassword />} />
-              <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+              <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
+              <Route
+                path="/dashboard"
+                element={<RequireAuth><SubscriptionGate><Dashboard /></SubscriptionGate></RequireAuth>}
+              />
               <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
               <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
               <Route path="/app" element={<Workspace />} />

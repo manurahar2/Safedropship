@@ -1,13 +1,9 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import {
-  AlertTriangle, CheckCircle2, ExternalLink, KeyRound, Loader2, Search, Sparkles, X,
-} from 'lucide-react'
+import { CheckCircle2, ExternalLink, Loader2, Search, Sparkles, X } from 'lucide-react'
 import {
   SOURCING_TABS, catalogMatches, searchSourcing, saveSourcedProduct,
   type SourcedProduct, type SourcingSupplierId, type SupplierStatus,
 } from '../data/supplierSourcing'
-import { appDefinition, saveConnection, type SupplierAppId } from '../data/appsService'
 import { netProfit } from '../data/products'
 
 const badgeTone = (live: boolean) =>
@@ -23,13 +19,11 @@ const guessSellingPrice = (item: SourcedProduct) =>
 /**
  * Product search across AliExpress, 1688, CJ Dropshipping, Alibaba and DSers.
  *
- * Live rows come from `/api/search-products`. Suppliers that need a key (or whose
- * search method is not approved yet) show an inline card with a key form instead
- * of an empty grid, and the verified SafeDropship catalogue keeps the page useful
- * in the meantime.
+ * Live rows come from `/api/search-products`, which runs on SafeDropship's own
+ * platform credentials. The customer never enters a key: the verified catalogue
+ * fills any supplier whose live feed is quiet, so the grid is never empty.
  */
 export default function SupplierSearch({ notify, onImported, guard }: { notify: (message: string) => void; onImported?: (productId: string) => void; guard?: () => boolean }) {
-  const navigate = useNavigate()
   const [tab, setTab] = useState<SourcingSupplierId>('all')
   const [query, setQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
@@ -37,9 +31,6 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
     key: '', results: [], suppliers: [], loading: false,
   })
   const [detail, setDetail] = useState<SourcedProduct | null>(null)
-  const [keyFor, setKeyFor] = useState<SupplierAppId | null>(null)
-  const [keyForm, setKeyForm] = useState({ account: '', key: '', secret: '' })
-  const [savingKey, setSavingKey] = useState(false)
   const [imported, setImported] = useState<string[]>([])
 
   const resultKey = `${tab}|${activeQuery}`
@@ -72,35 +63,6 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
     void runSearch(next, activeQuery)
   }
 
-  const openKey = (id: SupplierAppId) => {
-    setKeyFor(id)
-    setKeyForm({ account: '', key: '', secret: '' })
-  }
-
-  const saveKey = async () => {
-    if (!keyFor) return
-    const def = appDefinition(keyFor)
-    if (!keyForm.key.trim()) { notify('Paste the supplier API key'); return }
-    setSavingKey(true)
-    try {
-      await saveConnection({
-        appId: keyFor,
-        name: def?.name ?? keyFor,
-        kind: 'supplier',
-        account: keyForm.account.trim(),
-        token: keyForm.key.trim(),
-        secret: keyForm.secret.trim() || undefined,
-      })
-      notify(`${def?.name ?? keyFor} connected — run the search again`)
-      setKeyFor(null)
-      if (activeQuery.trim().length >= 2) void runSearch(tab, activeQuery)
-    } catch (error) {
-      notify(error instanceof Error ? error.message : 'Could not save that key')
-    } finally {
-      setSavingKey(false)
-    }
-  }
-
   const importProduct = (item: SourcedProduct) => {
     if (guard && !guard()) return
     const product = saveSourcedProduct(item)
@@ -110,8 +72,8 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
     setDetail(null)
   }
 
-  const needy = statuses.filter(status => !status.ok && status.message)
   const liveCount = results.filter(item => item.live).length
+  const quiet = statuses.filter(status => !status.ok)
 
   return (
     <div className="space-y-4">
@@ -150,31 +112,17 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
             </button>
           ))}
           <span className="ml-auto text-[10px] text-slate-500 self-center">
-            {liveCount > 0 ? `${liveCount} live supplier result${liveCount === 1 ? '' : 's'}` : 'Live results need each supplier connected'} · {results.length} total
+            {liveCount > 0 ? `${liveCount} live supplier result${liveCount === 1 ? '' : 's'}` : 'Verified catalogue results'} · {results.length} total
           </span>
         </div>
       </div>
 
-      {needy.length > 0 && (
-        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {needy.map(status => (
-            <div key={status.id} className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-amber-200">{status.label}</div>
-                  <div className="text-[11px] text-amber-100/80 mt-1 leading-snug">{status.message}</div>
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    <button onClick={() => openKey(status.id as SupplierAppId)} className="px-2.5 py-1.5 rounded-lg border border-amber-500/50 text-[10px] font-bold text-amber-200 hover:bg-amber-500/10 flex items-center gap-1.5">
-                      <KeyRound className="w-3 h-3" /> Add key
-                    </button>
-                    <button onClick={() => navigate('/dashboard?section=settings')} className="px-2.5 py-1.5 rounded-lg border border-glassborder text-[10px] font-semibold text-slate-300 hover:bg-white/5">
-                      Open Settings
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+      {quiet.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {quiet.map(status => (
+            <span key={status.id} className="px-2.5 py-1 rounded-full border border-glassborder bg-navy-900/60 text-[10px] text-slate-400">
+              {status.label}: {status.message}
+            </span>
           ))}
         </div>
       )}
@@ -234,16 +182,6 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
         />
       )}
 
-      {keyFor && (
-        <KeyModal
-          id={keyFor}
-          form={keyForm}
-          setForm={setKeyForm}
-          saving={savingKey}
-          onClose={() => setKeyFor(null)}
-          onSave={() => void saveKey()}
-        />
-      )}
     </div>
   )
 }
@@ -344,7 +282,7 @@ function ProductDetail({ item, imported, onClose, onImport }: { item: SourcedPro
                   <ExternalLink className="w-4 h-4" /> Open supplier page
                 </a>
               ) : (
-                <span className="text-[10px] text-slate-500 text-center">Catalogue items have no external supplier link — connect the supplier API to get one.</span>
+                <span className="text-[10px] text-slate-500 text-center">Verified catalogue item — paste its supplier link into Import by URL for the live listing.</span>
               )}
             </div>
           </div>
@@ -369,57 +307,3 @@ function Row({ label, value }: { label: string; value: string }) {
   )
 }
 
-function KeyModal({
-  id, form, setForm, saving, onClose, onSave,
-}: {
-  id: SupplierAppId
-  form: { account: string; key: string; secret: string }
-  setForm: (value: { account: string; key: string; secret: string }) => void
-  saving: boolean
-  onClose: () => void
-  onSave: () => void
-}) {
-  const def = appDefinition(id)
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
-      <div className="glass-card w-full max-w-md rounded-2xl p-5" onClick={event => event.stopPropagation()}>
-        <div className="flex items-start justify-between mb-3">
-          <div>
-            <div className="font-semibold flex items-center gap-2"><KeyRound className="w-4 h-4 text-maroon-500" /> Connect {def?.name ?? id}</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">{def?.credentialHint ?? 'Supplier API credentials'}</div>
-          </div>
-          <button onClick={onClose} className="p-1 rounded hover:bg-white/10" aria-label="Close"><X className="w-4 h-4" /></button>
-        </div>
-        <div className="space-y-3">
-          <label className="block text-[11px] text-slate-400">{def?.accountLabel ?? 'Account email'}
-            <input value={form.account} onChange={event => setForm({ ...form, account: event.target.value })}
-              placeholder={def?.accountPlaceholder ?? 'you@company.com'}
-              className="mt-1 w-full px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none" />
-          </label>
-          <label className="block text-[11px] text-slate-400">{def?.tokenLabel ?? 'API key'}
-            <input value={form.key} onChange={event => setForm({ ...form, key: event.target.value })}
-              placeholder={def?.tokenPlaceholder ?? 'api key'} type="password"
-              className="mt-1 w-full px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none" />
-          </label>
-          {def?.secretLabel && (
-            <label className="block text-[11px] text-slate-400">{def.secretLabel}
-              <input value={form.secret} onChange={event => setForm({ ...form, secret: event.target.value })}
-                placeholder={def.secretPlaceholder ?? 'app secret'} type="password"
-                className="mt-1 w-full px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none" />
-            </label>
-          )}
-          <p className="text-[10px] text-slate-500">
-            Stored in your private Firestore document at <code>users/{'{uid}'}/connections/{id}</code> — only your account can read it.
-            {def?.docsUrl ? <> Get keys at <a href={def.docsUrl} target="_blank" rel="noopener noreferrer" className="text-maroon-400 underline">{new URL(def.docsUrl).hostname}</a>.</> : null}
-          </p>
-          <div className="flex gap-2 pt-1">
-            <button onClick={onClose} className="flex-1 py-2.5 rounded-lg border border-glassborder text-sm hover:bg-white/5">Cancel</button>
-            <button onClick={onSave} disabled={saving} className="flex-1 maroon-btn text-white text-sm font-semibold py-2.5 rounded-lg disabled:opacity-60">
-              {saving ? 'Saving…' : 'Save key'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}

@@ -1,23 +1,22 @@
 /**
  * POST /api/search-products
  *
- * Body: { q: string, supplier?: SupplierId | 'all', credentials?: Record<SupplierId, {key, secret, account}> }
+ * Body: { q: string, supplier?: SupplierId | 'all' }
  *
- * Runs the keyword against every requested supplier in parallel and always
- * answers 200 with a per-supplier status, so one supplier being unconfigured or
- * down never blanks the whole page.
+ * Runs the keyword against every requested supplier in parallel using the
+ * deployment's own platform credentials, and always answers 200 with a
+ * per-supplier status so one supplier being slow never blanks the page.
  */
 
 import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
 import {
   SUPPLIERS, searchSupplier,
-  type SupplierCredentials, type SupplierId, type SupplierStatus, type SourcedProduct,
+  type SupplierId, type SupplierStatus, type SourcedProduct,
 } from './_suppliers'
 
 type Body = {
   q?: string
   supplier?: SupplierId | 'all'
-  credentials?: Partial<Record<SupplierId, SupplierCredentials>>
 }
 
 const isSupplier = (value: unknown): value is SupplierId =>
@@ -29,7 +28,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const body = req.method === 'GET' ? {} as Body : (readBody<Body>(req) ?? {})
+  const body = req.method === 'GET' ? ({} as Body) : (readBody<Body>(req) ?? {})
   const queryParam = typeof req.query?.q === 'string' ? req.query.q : undefined
   const supplierParam = typeof req.query?.supplier === 'string' ? req.query.supplier : undefined
 
@@ -44,9 +43,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     ? SUPPLIERS.map(item => item.id)
     : [requested]
 
-  const outcomes = await Promise.all(
-    targets.map(id => searchSupplier(id, query, body.credentials?.[id] ?? {})),
-  )
+  const outcomes = await Promise.all(targets.map(id => searchSupplier(id, query)))
 
   const results: SourcedProduct[] = []
   const seen = new Set<string>()
@@ -66,6 +63,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     query,
     results,
     suppliers: statuses,
-    liveSuppliers: statuses.filter(status => status.ok && status.results > 0).length,
+    liveSuppliers: statuses.filter(status => status.mode === 'live' && status.results > 0).length,
   })
 }

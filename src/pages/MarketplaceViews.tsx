@@ -539,7 +539,7 @@ export function AppsView({ notify }: { notify: (m: string) => void }) {
               </div>
               <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">{app.desc}</p>
               {connection ? (
-                <div className="mt-2 text-[10px] text-slate-400 truncate">{app.kind === 'store' ? 'Store' : 'Supplier'} · {connection.account} · {connection.credentialHint}</div>
+                <div className="mt-2 text-[10px] text-slate-400 truncate">{app.kind === 'store' ? 'Store' : 'Supplier'} · {connection.account} · {connection.method === 'oauth' ? 'OAuth linked' : 'Managed by SafeDropship'}</div>
               ) : (
                 <div className="mt-2 text-[10px] text-slate-500">{loading ? 'Checking connection…' : 'Not connected'}</div>
               )}

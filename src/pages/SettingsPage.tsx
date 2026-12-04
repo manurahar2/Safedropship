@@ -176,7 +176,6 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
   }
 
   const connectedStores = connections.filter(item => item.kind === 'store')
-  const connectedSuppliers = connections.filter(item => item.kind === 'supplier')
   const atStoreLimit = plan.maxStores !== null && connectedStores.length >= plan.maxStores
   const repackUnlocked = planAllows(planId, 'repackRouting')
   const brandingUnlocked = planAllows(planId, 'brandingSlip')
@@ -275,7 +274,7 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
             <button onClick={onOpenApps} className="px-3 py-1.5 rounded-lg border border-glassborder text-[10px] font-bold hover:bg-white/5">Manage in Apps</button>
           </div>
 
-          <Card icon={Store} title="Marketplace stores" desc="Disconnect a channel to stop orders and stock syncing through SafeDropship.">
+          <Card icon={Store} title="Marketplace stores" desc="Stores connect with one tap of the provider's own approval screen — no credentials to paste. Disconnect a channel to stop its sync.">
             <div className="grid sm:grid-cols-2 gap-2">
               {STORE_APPS.map(app => {
                 const connection = connections.find(item => item.appId === app.id)
@@ -301,24 +300,18 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
             </div>
           </Card>
 
-          <Card icon={Building2} title="Supplier connections" desc="Supplier APIs power catalogue import, stock and tracking.">
+          <Card icon={Building2} title="Supplier feeds" desc="AliExpress, 1688, CJ, Alibaba and DSers are connected on SafeDropship's side.">
             <div className="grid sm:grid-cols-3 gap-2">
-              {SUPPLIER_APPS.map(app => {
-                const connection = connections.find(item => item.appId === app.id)
-                return (
-                  <div key={app.id} className={`rounded-lg border p-3 ${connection ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-glassborder bg-navy-900/40'}`}>
-                    <div className="text-xs font-semibold">{app.name}</div>
-                    <div className={`text-[10px] mt-1 ${connection ? 'text-emerald-400' : 'text-slate-500'}`}>{connection ? `Connected · ${connection.account}` : 'Not connected'}</div>
-                    {connection ? (
-                      <button onClick={() => { void disconnect(app) }} disabled={busy === app.id} className="mt-2 w-full py-1.5 rounded-lg border border-red-500/40 text-red-300 text-[10px] font-bold hover:bg-red-500/10 disabled:opacity-50">Disconnect</button>
-                    ) : (
-                      <button onClick={onOpenApps} className="mt-2 w-full py-1.5 rounded-lg border border-glassborder text-slate-300 text-[10px] font-bold hover:bg-white/5">Connect in Apps</button>
-                    )}
+              {SUPPLIER_APPS.map(app => (
+                <div key={app.id} className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3">
+                  <div className="text-xs font-semibold">{app.name}</div>
+                  <div className="text-[10px] mt-1 text-emerald-400 flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> Active · no setup needed
                   </div>
-                )
-              })}
+                </div>
+              ))}
             </div>
-            <div className="text-[10px] text-slate-500">Connected suppliers: {connectedSuppliers.length} · credentials are masked and stored per user in Firestore.</div>
+            <div className="text-[10px] text-slate-500">No supplier keys exist in this workspace — the feeds run on SafeDropship's own server credentials.</div>
           </Card>
         </div>
       )}

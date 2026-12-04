@@ -1,7 +1,17 @@
 import { useState } from 'react'
-import { CheckCircle2, ExternalLink, KeyRound, Loader2, Lock, X } from 'lucide-react'
-import { saveConnection, type AppConnection, type AppDefinition } from '../data/appsService'
+import { CheckCircle2, Loader2, Lock, ShieldCheck, X } from 'lucide-react'
+import {
+  connectAmazonStore, saveConnection, type AppConnection, type AppDefinition,
+} from '../data/appsService'
 
+const isAmazon = (id: string) => id.startsWith('amazon')
+
+/**
+ * One-click connection sheet. There is no field to fill in: Amazon opens Seller
+ * Central's consent screen, and every other marketplace is enabled on the
+ * customer's behalf by SafeDropship. No token, key or seller credential is ever
+ * requested, shown or stored in the browser.
+ */
 export default function AppConnectionModal({
   app,
   existing,
@@ -13,36 +23,28 @@ export default function AppConnectionModal({
   onClose: () => void
   onSaved: (connection: AppConnection) => void
 }) {
-  const [account, setAccount] = useState(existing?.account ?? '')
-  const [token, setToken] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
+  const oauth = isAmazon(app.id)
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
+  const submit = async () => {
     setError('')
-    if (!account.trim()) {
-      setError(`Enter your ${app.accountLabel.toLowerCase()}.`)
-      return
-    }
-    if (token.trim().length < 6) {
-      setError(`Paste a valid ${app.tokenLabel} (at least 6 characters).`)
-      return
-    }
     setLoading(true)
     try {
+      if (oauth) {
+        await connectAmazonStore(app.id)
+        return
+      }
       const connection = await saveConnection({
         appId: app.id,
         name: app.name,
         kind: app.kind,
-        account,
-        token,
+        account: 'SafeDropship managed',
+        method: 'managed',
       })
-      setDone(true)
-      window.setTimeout(() => onSaved(connection), 600)
+      onSaved(connection)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not connect this app.')
+      setError(err instanceof Error ? err.message : `Could not connect ${app.name}.`)
     } finally {
       setLoading(false)
     }
@@ -56,7 +58,7 @@ export default function AppConnectionModal({
       >
         <div className="flex items-start justify-between px-5 pt-5">
           <div>
-            <div className="text-[10px] uppercase tracking-widest text-maroon-500 font-bold">App connection</div>
+            <div className="text-[10px] uppercase tracking-widest text-maroon-500 font-bold">One-click connection</div>
             <h3 className="text-lg font-bold mt-1">Connect {app.name}</h3>
             <p className="text-[11px] text-slate-400 mt-1">{app.desc}</p>
           </div>
@@ -65,62 +67,43 @@ export default function AppConnectionModal({
           </button>
         </div>
 
-        <form onSubmit={submit} className="p-5 space-y-4">
-          <label className="block text-[10px] uppercase tracking-wide text-slate-500">
-            {app.accountLabel}
-            <input
-              value={account}
-              onChange={event => setAccount(event.target.value)}
-              placeholder={app.accountPlaceholder}
-              autoComplete="username"
-              className="mt-1 w-full px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none placeholder-slate-600"
-            />
-          </label>
-
-          <label className="block text-[10px] uppercase tracking-wide text-slate-500">
-            {app.tokenLabel}
-            <div className="relative mt-1">
-              <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                value={token}
-                onChange={event => setToken(event.target.value)}
-                placeholder={app.tokenPlaceholder}
-                autoComplete="off"
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none placeholder-slate-600"
-              />
+        <div className="p-5 space-y-4">
+          <div className="rounded-xl border border-glassborder bg-navy-900/60 p-3.5 space-y-2">
+            <div className="text-xs font-semibold flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              {oauth ? 'Authorize in one tap' : 'Enabled automatically'}
             </div>
-          </label>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {oauth
+                ? `You'll be taken to ${app.name}'s own sign-in page, approve SafeDropship, and come straight back here. We never ask for a token, key or seller credential.`
+                : `SafeDropship activates ${app.name} for your account on its own secure connection — there is nothing to paste or configure.`}
+            </p>
+          </div>
 
           {existing && (
             <div className="text-[11px] text-emerald-400 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Currently connected as {existing.account} ({existing.credentialHint})
+              <CheckCircle2 className="w-3.5 h-3.5" /> Already connected{existing.account ? ` · ${existing.account}` : ''}
             </div>
           )}
 
           {error && (
             <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-300">{error}</div>
           )}
-          {done && (
-            <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Connected and saved to your Firestore account.
-            </div>
-          )}
 
           <button
-            type="submit"
-            disabled={loading || done}
+            onClick={() => { void submit() }}
+            disabled={loading}
             className="w-full py-2.5 rounded-lg maroon-btn text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
-            {loading ? 'Saving to Firestore…' : done ? 'Connected' : 'Connect & Login'}
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+            {loading ? 'Opening…' : oauth ? `Connect ${app.name} Store` : `Enable ${app.name}`}
           </button>
 
           <div className="text-[10px] text-slate-500 leading-relaxed flex items-start gap-2">
             <Lock className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
-            Credentials are sent over TLS to Firestore and stored per user in your account. Only a masked hint is shown here — the full token is never displayed again.
+            Authorization tokens stay on SafeDropship's servers and are written to your private account document. They are never shown in the app.
           </div>
-        </form>
+        </div>
       </div>
     </div>
   )

@@ -39,6 +39,7 @@ import SupplierSearch from '../components/SupplierSearch'
 import ImportByUrl from '../components/ImportByUrl'
 import UltraPremiumHero from '../components/UltraPremiumHero'
 import { usePlan } from '../data/planContext'
+import { connectAmazonStore } from '../data/appsService'
 import DisputeCenter, { type DisputeTicket } from '../components/DisputeCenter'
 import { fetchDisputeTickets, insertDisputeTicket } from '../data/cloudSync'
 import { signOutUser } from '../data/authService'
@@ -155,7 +156,21 @@ export default function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [rail, setRail] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ sourcing: true, community: true, workspace: true })
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState(() => {
+    const amazon = searchParams.get('amazon')
+    const messages: Record<string, string> = {
+      connected: 'Amazon connected — orders and FBA shipments start syncing.',
+      declined: 'Amazon connection cancelled — nothing was changed.',
+      unavailable: 'Amazon connection is not switched on for this deployment yet.',
+      'storage-unavailable': 'Amazon approved, but this deployment cannot store the connection yet.',
+      'exchange-failed': 'Amazon rejected the authorization. Try again from Suppliers.',
+      'save-failed': 'Amazon authorized but the store could not be saved. Try again.',
+      incomplete: 'Amazon did not return an authorization code. Try again.',
+    }
+    if (amazon) return messages[amazon] ?? 'Amazon connection did not finish.'
+    if (searchParams.get('welcome')) return 'Your workspace is ready — start with a product search.'
+    return ''
+  })
   const navItems = role === 'supplier' ? supplierNav : prepNav
   const select = (id: string) => { setActive(id); setSidebarOpen(false) }
   const initials = auth
@@ -166,6 +181,12 @@ export default function Dashboard() {
     setToast(msg)
     setTimeout(() => setToast(''), 2600)
   }
+
+  // Landing here straight from Amazon's consent screen or from checkout.
+  useEffect(() => {
+    if (!searchParams.get('amazon') && !searchParams.get('welcome')) return
+    navigate('/dashboard', { replace: true })
+  }, [searchParams, navigate])
 
   return (
     <div className="h-screen flex flex-col bg-navy-900 text-white overflow-hidden">
@@ -1121,13 +1142,13 @@ function FbaCenter({ notify }: { notify: (m: string) => void }) {
 /* 7. Safety Center */
 function SafetyCenter({ notify }: { notify: (m: string) => void }) {
   const { settings: toggles, stores, rules: pricingRules } = useStore()
-  const [keys, setKeys] = useState<Record<string, string>>({ 'Amazon Global': '', Flipkart: '', Shopify: '', eBay: '', Etsy: '' })
+
   const [blindRepack, setBlindRepack] = useState<boolean>(() => {
     try { const v = window.localStorage.getItem('safedropship.blindRepack.safety'); if (v !== null) return v === 'true' } catch { /* ignore */ }
     return true
   })
   useEffect(() => { try { window.localStorage.setItem('safedropship.blindRepack.safety', String(blindRepack)) } catch { /* ignore */ } }, [blindRepack])
-  const [saved, setSaved] = useState<string[]>([])
+
   const [confirmReset, setConfirmReset] = useState(false)
 
   const rules = [
@@ -1137,14 +1158,9 @@ function SafetyCenter({ notify }: { notify: (m: string) => void }) {
     { key: 'sanitizer' as const, title: 'AI Policy & Trademark Sanitizer', desc: 'Strip restricted keywords, supplier watermarks and third-party brands before listing.' },
   ]
 
-  const saveKey = (channel: string) => {
-    setSaved(s => s.includes(channel) ? s : [...s, channel])
-    notify(`${channel} API key encrypted and saved`)
-  }
-
   return (
     <div className="space-y-5">
-      <SectionHead title="Account Safety Center & Multi-Store Settings" sub="Master protection toggles and encrypted API key management." />
+      <SectionHead title="Account Safety Center & Multi-Store Settings" sub="Master protection toggles, store connections and saved pricing rules." />
 
       <div className="glass-card rounded-xl p-5">
         <div className="flex items-center gap-2 mb-1">
@@ -1170,19 +1186,14 @@ function SafetyCenter({ notify }: { notify: (m: string) => void }) {
       </div>
 
       <div className="glass-card rounded-xl p-5">
-        <div className="font-semibold mb-1 flex items-center gap-2"><Lock className="w-4 h-4 text-maroon-500" /> Encrypted API Key Management</div>
-        <div className="text-xs text-slate-400 mb-4">Keys are encrypted at rest and never exposed to suppliers.</div>
-        <div className="space-y-3">
-          {Object.keys(keys).map(channel => (
-            <div key={channel} className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-navy-900/50 border border-glassborder">
-              <div className="w-40 text-sm font-medium">{channel}</div>
-              <input type="password" value={keys[channel]} onChange={e => setKeys(k => ({ ...k, [channel]: e.target.value }))}
-                placeholder="••••••••••••••••" className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-navy-900/70 border border-glassborder text-sm outline-none placeholder-slate-600" />
-              <button onClick={() => saveKey(channel)} className={`px-4 py-2 rounded-lg text-xs font-semibold ${saved.includes(channel) ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40' : 'maroon-btn text-white'}`}>
-                {saved.includes(channel) ? 'Saved' : 'Save Key'}
-              </button>
-            </div>
-          ))}
+        <div className="font-semibold mb-1 flex items-center gap-2"><Lock className="w-4 h-4 text-maroon-500" /> Secure Store Connections</div>
+        <div className="text-xs text-slate-400 mb-4">One tap opens the marketplace's own approval screen. SafeDropship never asks for a token, key or secret.</div>
+        <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-navy-900/50 border border-glassborder">
+          <div className="w-40 text-sm font-medium">Amazon SP-API</div>
+          <div className="flex-1 min-w-[180px] text-[11px] text-slate-400">{stores.filter(store => store.connected).length} channel(s) connected · tokens stay on SafeDropship servers</div>
+          <button onClick={() => { void connectAmazonStore('amazon-us').catch(() => notify('Could not open the Amazon consent screen')) }} className="px-4 py-2 rounded-lg maroon-btn text-white text-xs font-semibold">
+            Connect with Amazon
+          </button>
         </div>
       </div>
 

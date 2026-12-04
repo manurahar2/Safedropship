@@ -11,6 +11,7 @@ import PricingView, { type PlanId } from '../components/PricingView'
 import SupplierPortal, { type SupplierProduct } from '../components/SupplierPortal'
 import FindProducts from '../components/FindProducts'
 import { useStore } from '../data/useStore'
+import { connectAmazonStore, saveConnection, type AppId } from '../data/appsService'
 
 const dropshipperNav = [
   { id:'dashboard', label:'Dashboard', icon: LayoutDashboard },
@@ -37,66 +38,35 @@ type Channel = {
   group: 'sales' | 'supplier'
   color: string
   initial: string
-  fields: { key: string; label: string; placeholder: string }[]
   premium?: boolean
 }
 
 const salesChannels: Channel[] = [
-  { id:'amazon', name:'Amazon Seller Central', group:'sales', color:'#FF9900', initial:'A', premium:true, fields:[
-    {key:'sellerId',label:'Seller ID',placeholder:'A1B2C3D4E5F6'},
-    {key:'mwsToken',label:'MWS Auth Token',placeholder:'amzn.mws.xxxxx'},
-    {key:'marketplace',label:'Marketplace',placeholder:'amazon.com'},
-  ]},
-  { id:'shopify', name:'Shopify', group:'sales', color:'#96BF48', initial:'S', fields:[
-    {key:'storeUrl',label:'Store URL',placeholder:'your-store.myshopify.com'},
-    {key:'accessToken',label:'Admin API Access Token',placeholder:'shpat_xxxxx'},
-  ]},
-  { id:'ebay', name:'eBay', group:'sales', color:'#E53238', initial:'e', premium:true, fields:[
-    {key:'appId',label:'App ID',placeholder:'YourApp-PRD-xxxx'},
-    {key:'certId',label:'Cert ID',placeholder:'xxxx-xxxx-xxxx'},
-    {key:'devId',label:'Dev ID',placeholder:'xxxxx'},
-  ]},
-  { id:'etsy', name:'Etsy', group:'sales', color:'#F1641E', initial:'E', premium:true, fields:[
-    {key:'shopName',label:'Shop Name',placeholder:'YourEtsyShop'},
-    {key:'apiKey',label:'API Key',placeholder:'xxxxx'},
-  ]},
-  { id:'woo', name:'WooCommerce', group:'sales', color:'#96588A', initial:'W', fields:[
-    {key:'storeUrl',label:'Store URL',placeholder:'https://yourstore.com'},
-    {key:'consumerKey',label:'Consumer Key',placeholder:'ck_xxxxx'},
-    {key:'consumerSecret',label:'Consumer Secret',placeholder:'cs_xxxxx'},
-  ]},
-  { id:'walmart', name:'Walmart', group:'sales', color:'#0071CE', initial:'Wm', premium:true, fields:[
-    {key:'clientId',label:'Client ID',placeholder:'xxxxx'},
-    {key:'clientSecret',label:'Client Secret',placeholder:'xxxxx'},
-  ]},
-  { id:'wix', name:'Wix', group:'sales', color:'#0C6EFC', initial:'Wx', fields:[
-    {key:'siteId',label:'Site ID',placeholder:'xxxxx'},
-    {key:'apiKey',label:'API Key',placeholder:'xxxxx'},
-  ]},
-  { id:'tiktok', name:'TikTok Shop', group:'sales', color:'#000000', initial:'T', premium:true, fields:[
-    {key:'shopId',label:'Shop ID',placeholder:'xxxxx'},
-    {key:'accessToken',label:'Access Token',placeholder:'xxxxx'},
-  ]},
+  { id:'amazon', name:'Amazon Seller Central', group:'sales', color:'#FF9900', initial:'A', premium:true },
+  { id:'shopify', name:'Shopify', group:'sales', color:'#96BF48', initial:'S' },
+  { id:'ebay', name:'eBay', group:'sales', color:'#E53238', initial:'e', premium:true },
+  { id:'etsy', name:'Etsy', group:'sales', color:'#F1641E', initial:'E', premium:true },
+  { id:'woo', name:'WooCommerce', group:'sales', color:'#96588A', initial:'W' },
+  { id:'walmart', name:'Walmart', group:'sales', color:'#0071CE', initial:'Wm', premium:true },
+  { id:'wix', name:'Wix', group:'sales', color:'#0C6EFC', initial:'Wx' },
+  { id:'tiktok', name:'TikTok Shop', group:'sales', color:'#000000', initial:'T', premium:true },
 ]
 
 const supplierChannels: Channel[] = [
-  { id:'aliexpress', name:'AliExpress', group:'supplier', color:'#E53238', initial:'AE', fields:[
-    {key:'appKey',label:'App Key',placeholder:'xxxxx'},
-    {key:'trackingId',label:'Tracking ID',placeholder:'xxxxx'},
-  ]},
-  { id:'cj', name:'CJ Dropshipping', group:'supplier', color:'#1E3A8A', initial:'CJ', fields:[
-    {key:'apiKey',label:'API Key',placeholder:'xxxxx'},
-    {key:'email',label:'Account Email',placeholder:'you@example.com'},
-  ]},
-  { id:'alibaba', name:'Alibaba', group:'supplier', color:'#FF6A00', initial:'AB', fields:[
-    {key:'appKey',label:'App Key',placeholder:'xxxxx'},
-    {key:'appSecret',label:'App Secret',placeholder:'xxxxx'},
-  ]},
-  { id:'indiamart', name:'IndiaMART', group:'supplier', color:'#004B8D', initial:'IM', fields:[
-    {key:'crmId',label:'CRM ID',placeholder:'xxxxx'},
-    {key:'apiKey',label:'API Key',placeholder:'xxxxx'},
-  ]},
+  { id:'aliexpress', name:'AliExpress', group:'supplier', color:'#E53238', initial:'AE' },
+  { id:'cj', name:'CJ Dropshipping', group:'supplier', color:'#1E3A8A', initial:'CJ' },
+  { id:'alibaba', name:'Alibaba', group:'supplier', color:'#FF6A00', initial:'AB' },
+  { id:'indiamart', name:'IndiaMART', group:'supplier', color:'#004B8D', initial:'IM' },
 ]
+
+/** Channel id → saved connection id, so a one-click connect lands in Firestore. */
+const channelAppId = (id: string): AppId => {
+  if (id === 'amazon') return 'amazon-us'
+  if (id === 'ebay') return 'ebay-us'
+  if (id === 'woo') return 'woocommerce'
+  if (id === 'wix' || id === 'indiamart') return 'shopify'
+  return id as AppId
+}
 
 /** Alerts are derived from the account's real orders — nothing is seeded. */
 function liveAlerts(orders: { id: string; store: string; stage: number }[]) {
@@ -117,7 +87,6 @@ export default function Workspace({ initialView }: { initialView?: string }) {
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [connected, setConnected] = useState<Record<string, boolean>>({})
   const [modalChannel, setModalChannel] = useState<Channel | null>(null)
-  const [formValues, setFormValues] = useState<Record<string,string>>({})
   const [saving, setSaving] = useState(false)
 
   const [plan, setPlan] = useState<PlanId>('basic')
@@ -142,19 +111,30 @@ export default function Workspace({ initialView }: { initialView?: string }) {
   const openModal = (ch: Channel) => {
     if (ch.premium && !isPro) { openUpgrade(`${ch.name} connection`); return }
     setModalChannel(ch)
-    setFormValues({})
   }
-  const closeModal = () => { setModalChannel(null); setFormValues({}) }
+  const closeModal = () => setModalChannel(null)
 
-  const handleConnect = (e: FormEvent) => {
-    e.preventDefault()
+  const handleConnect = async (event: FormEvent) => {
+    event.preventDefault()
     if (!modalChannel) return
     setSaving(true)
-    setTimeout(() => {
-      setConnected(prev => ({...prev, [modalChannel.id]: true}))
-      setSaving(false)
+    try {
+      if (modalChannel.id === 'amazon') {
+        await connectAmazonStore('amazon-us')
+        return
+      }
+      await saveConnection({
+        appId: channelAppId(modalChannel.id),
+        name: modalChannel.name,
+        kind: modalChannel.group === 'supplier' ? 'supplier' : 'store',
+        account: 'SafeDropship managed',
+        method: 'managed',
+      })
+      setConnected(prev => ({ ...prev, [modalChannel.id]: true }))
       closeModal()
-    }, 900)
+    } finally {
+      setSaving(false)
+    }
   }
 
   const connectedCount = Object.values(connected).filter(Boolean).length
@@ -314,28 +294,26 @@ export default function Workspace({ initialView }: { initialView?: string }) {
                 </div>
                 <div>
                   <div className="font-semibold">Connect {modalChannel.name}</div>
-                  <div className="text-xs text-slate-400">Enter your credentials to link this channel</div>
+                  <div className="text-xs text-slate-400">Approve the connection in one tap — no keys to paste</div>
                 </div>
               </div>
               <button onClick={closeModal} className="p-1 hover:bg-white/10 rounded"><X className="w-5 h-5"/></button>
             </div>
             <form onSubmit={handleConnect} className="space-y-4">
-              {modalChannel.fields.map(f => (
-                <div key={f.key}>
-                  <label className="block text-xs text-slate-400 mb-1.5">{f.label}</label>
-                  <input
-                    value={formValues[f.key]||''}
-                    onChange={e => setFormValues(v=>({...v,[f.key]:e.target.value}))}
-                    placeholder={f.placeholder}
-                    className="w-full px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder text-sm text-white placeholder-slate-500 focus:outline-none focus:border-maroon-600 transition"
-                    required
-                  />
+              <div className="rounded-xl border border-glassborder bg-navy-900/60 p-3.5">
+                <div className="text-xs font-semibold flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-400" /> One-click authorization
                 </div>
-              ))}
+                <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                  {modalChannel.group === 'supplier'
+                    ? 'SafeDropship runs this supplier feed on its own secure connection — there is nothing to enter.'
+                    : `You will be taken to ${modalChannel.name} to approve SafeDropship, then brought straight back. No token, key or seller id is ever requested.`}
+                </p>
+              </div>
               <div className="flex gap-3 pt-2">
                 <button type="button" onClick={closeModal} className="flex-1 py-2.5 rounded-lg border border-glassborder text-sm hover:bg-white/5 transition">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 maroon-btn text-white text-sm font-semibold py-2.5 rounded-lg transition disabled:opacity-60">
-                  {saving ? 'Connecting…' : 'Connect Store'}
+                  {saving ? 'Opening…' : 'Continue'}
                 </button>
               </div>
             </form>

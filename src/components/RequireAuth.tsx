@@ -56,7 +56,8 @@ export default function RequireAuth({ children }: { children: React.ReactNode })
 
   if (status === 'checking') return <Splash />
   if (status === 'denied') {
-    return <Navigate to={`/?next=${encodeURIComponent('/dashboard')}`} replace />
+    const target = `${location.pathname}${location.search}`
+    return <Navigate to={`/?next=${encodeURIComponent(target)}`} replace />
   }
   return <>{children}</>
 }

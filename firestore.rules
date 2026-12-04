@@ -32,8 +32,14 @@ service cloud.firestore {
         allow read, write: if signedIn() && request.auth.uid == uid;
       }
 
-      // Connected stores, apps and suppliers (incl. supplier API credentials).
+      // Connected stores. Tokens are written by the server, so the browser never needs
+      // to read or store a supplier credential here.
       match /connections/{connectionId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+
+      // Subscription chosen at checkout (plan, status, payment provider).
+      match /subscription/{documentId} {
         allow read, write: if signedIn() && request.auth.uid == uid;
       }
     }

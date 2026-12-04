@@ -1,4 +1,4 @@
-import { appDefinition, getSupplierCredentials, type SupplierAppId } from './appsService'
+import { appDefinition, type SupplierAppId } from './appsService'
 import { apiService } from './apiService'
 import { catalog, productFromSourced, type Product, type SafetyBadge } from './products'
 import { productPhoto } from './productMedia'
@@ -47,8 +47,8 @@ export type SupplierStatus = {
   id: string
   label: string
   ok: boolean
-  configured: boolean
-  needsKey: boolean
+  /** 'live' = the platform feed answered, 'catalog' = verified catalogue covers it. */
+  mode: 'live' | 'catalog'
   message: string
   results: number
 }
@@ -126,9 +126,8 @@ function offlineStatuses(tab: SourcingSupplierId, error: string): SupplierStatus
     id,
     label: appDefinition(id)?.name ?? id,
     ok: false,
-    configured: false,
-    needsKey: false,
-    message: `${appDefinition(id)?.name ?? id} live search is unavailable: ${error}`,
+    mode: 'catalog' as const,
+    message: `${appDefinition(id)?.name ?? id}: ${error}`,
     results: 0,
   }))
 }
@@ -139,13 +138,11 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
     return { results: local, suppliers: [], live: false }
   }
 
-  const credentials = await getSupplierCredentials().catch(() => ({}))
-
   try {
     const response = await fetch('/api/search-products', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ q: query.trim(), supplier: tab, credentials }),
+      body: JSON.stringify({ q: query.trim(), supplier: tab }),
     })
 
     if (!response.ok) {
@@ -165,7 +162,7 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
       live: live.length > 0,
     }
   } catch {
-    const error = 'the SafeDropship search API could not be reached (it only runs on the deployed Vercel site)'
+    const error = 'live supplier feed offline in this preview — catalogue results below'
     return { results: local, suppliers: offlineStatuses(tab, error), live: false, error }
   }
 }
