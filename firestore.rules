@@ -53,6 +53,15 @@ service cloud.firestore {
           && !request.resource.data.keys().hasAny(['refreshToken', 'accessToken', 'secret']);
       }
 
+      // Installed supplier apps: the customer installs and authorizes apps here.
+      // Only an app id, status, timestamps and an account label are stored — never
+      // a token, cookie, password or API key.
+      match /installed_apps/{appId} {
+        allow read, write: if signedIn()
+          && request.auth.uid == uid
+          && !request.resource.data.keys().hasAny(['token', 'refreshToken', 'accessToken', 'secret', 'password', 'cookie']);
+      }
+
       // Subscription documents are written only by /api/subscription/activate.
       match /subscription/{documentId} {
         allow read: if signedIn() && request.auth.uid == uid;

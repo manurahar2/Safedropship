@@ -34,7 +34,8 @@ export type SourcedProduct = {
 }
 
 export type SupplierStatus = {
-  id: SupplierId
+  /** Adapter id, or a marketplace app id for suppliers without a keyword feed. */
+  id: string
   label: string
   ok: boolean
   /** 'live' = supplier API answered, 'catalog' = SafeDropship catalogue covers it. */

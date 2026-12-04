@@ -6,7 +6,7 @@ import {
   TrendingUp, Lock, Store, ArrowRight, X, RefreshCw, Plus,
   Sparkles, Users, Menu, DollarSign, Activity, Layers, Package, Truck,
   ChevronRight, PanelLeftClose, PanelLeftOpen, MessageSquare, Handshake,
-  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, Download, Flame, Star, type LucideIcon
+  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, Download, Flame, Star, PackageCheck, type LucideIcon
 } from 'lucide-react'
 import {
   safetyMeta, demandLevel, type SafetyBadge
@@ -41,6 +41,7 @@ import UltraPremiumHero from '../components/UltraPremiumHero'
 import { usePlan } from '../data/planContext'
 import { connectAmazonStore } from '../data/appsService'
 import TopSearchBar from '../components/TopSearchBar'
+import { useInstalledApps } from '../data/installedApps'
 import DisputeCenter, { type DisputeTicket } from '../components/DisputeCenter'
 import { fetchDisputeTickets, insertDisputeTicket } from '../data/cloudSync'
 import { signOutUser } from '../data/authService'
@@ -65,7 +66,7 @@ const roles: { id: Role; label: string; desc: string }[] = [
   { id: 'prep', label: 'Prep Warehouse 3PL', desc: 'Blind repackaging & FBA prep' },
 ]
 
-type NavEntry = { id: string; label: string; icon: LucideIcon }
+type NavEntry = { id: string; label: string; icon: LucideIcon; badge?: number }
 
 /** Sidebar entries that open a dedicated route instead of an in-page section. */
 const NAV_ROUTES: Record<string, string> = {
@@ -73,6 +74,8 @@ const NAV_ROUTES: Record<string, string> = {
   'top-trending': '/top-trending',
   'top-rated': '/top-rated',
   'owner-console': '/admin',
+  'apps-marketplace': '/apps',
+  'my-installed-apps': '/my-installed-apps',
 }
 
 const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
@@ -81,6 +84,12 @@ const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
       { id: 'high-demanding', label: 'High Demanding Products', icon: Flame },
       { id: 'top-trending', label: 'Top Trending', icon: TrendingUp },
       { id: 'top-rated', label: 'Top Rated', icon: Star },
+    ],
+  },
+  {
+    id: 'apps', label: 'Apps', items: [
+      { id: 'apps-marketplace', label: 'Apps & Suppliers', icon: Store },
+      { id: 'my-installed-apps', label: 'My Installed Apps', icon: PackageCheck },
     ],
   },
   {
@@ -129,6 +138,11 @@ function NavButton({ item, active, rail, onSelect }: { item: NavEntry; active: s
     >
       <Icon className="w-4 h-4 shrink-0" />
       {!rail && <span className="flex-1 text-left truncate">{item.label}</span>}
+      {!rail && item.badge ? (
+        <span className="ml-auto shrink-0 rounded-full bg-maroon-700 px-1.5 py-0.5 text-[9px] font-bold text-white">
+          {item.badge}
+        </span>
+      ) : null}
     </button>
   )
 }
@@ -172,7 +186,8 @@ export default function Dashboard() {
   const [active, setActive] = useState(() => searchParams.get('section') ?? startingSection(role))
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [rail, setRail] = useState(false)
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ winning: true, sourcing: true, community: true, workspace: true })
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ winning: true, apps: true, sourcing: true, community: true, workspace: true })
+  const installedApps = useInstalledApps()
   const [toast, setToast] = useState(() => {
     const amazon = searchParams.get('amazon')
     const messages: Record<string, string> = {
@@ -320,7 +335,13 @@ export default function Dashboard() {
                           </button>
                         )}
                       {(open || rail) && group.items.map(item => (
-                        <NavButton key={item.id} item={item} active={active} rail={rail} onSelect={select} />
+                        <NavButton
+                          key={item.id}
+                          item={item.id === 'my-installed-apps' ? { ...item, badge: installedApps.count } : item}
+                          active={active}
+                          rail={rail}
+                          onSelect={select}
+                        />
                       ))}
                     </div>
                   )

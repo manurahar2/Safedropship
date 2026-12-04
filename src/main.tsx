@@ -9,6 +9,8 @@ import ProductIntelligence from './pages/ProductIntelligence'
 import AdminPanel from './pages/AdminPanel'
 import AdminConsolePage from './pages/AdminConsolePage'
 import DiscoveryPage from './pages/DiscoveryPage'
+import AppMarketplacePage from './pages/AppMarketplacePage'
+import MyInstalledAppsPage from './pages/MyInstalledAppsPage'
 import ResetPassword from './pages/ResetPassword'
 import SubscribePage from './pages/SubscribePage'
 import { ShippingProvider } from './components/ShippingProvider'
@@ -36,6 +38,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
               <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
+              <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
+              <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
               <Route path="/high-demanding" element={discovery('high-demanding')} />
               <Route path="/top-trending" element={discovery('top-trending')} />
               <Route path="/top-rated" element={discovery('top-rated')} />

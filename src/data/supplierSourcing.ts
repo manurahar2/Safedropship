@@ -133,7 +133,11 @@ function offlineStatuses(tab: SourcingSupplierId, error: string): SupplierStatus
   }))
 }
 
-export async function searchSourcing(query: string, tab: SourcingSupplierId): Promise<SourcingResponse> {
+export async function searchSourcing(
+  query: string,
+  tab: SourcingSupplierId,
+  installedOnly = false,
+): Promise<SourcingResponse> {
   const local = catalogMatches(query, tab)
   if (query.trim().length < 2) {
     return { results: local, suppliers: [], live: false }
@@ -142,7 +146,7 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
   try {
     const response = await apiFetch('/api/search-products', {
       method: 'POST',
-      body: JSON.stringify({ q: query.trim(), supplier: tab }),
+      body: JSON.stringify({ q: query.trim(), supplier: tab, installedOnly }),
     })
 
     if (!response.ok) {
@@ -157,12 +161,18 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
     }
     const live = (payload.results ?? []).filter(item => item.title)
     // Strict lowest-first ordering across every supplier, catalogue rows included.
+    // Installed-only mode never pads the grid with suppliers the customer has not
+    // installed, so the badges and sorting stay truthful.
     const landed = (item: SourcedProduct) => item.price + item.shipping
-    const merged = [...live, ...local].sort((a, b) => landed(a) - landed(b))
+    const merged = installedOnly
+      ? [...live].sort((a, b) => landed(a) - landed(b))
+      : [...live, ...local].sort((a, b) => landed(a) - landed(b))
+    const message = (payload as { message?: string }).message
     return {
       results: merged,
       suppliers: payload.suppliers ?? [],
       live: live.length > 0,
+      error: merged.length === 0 ? message : undefined,
     }
   } catch {
     const error = 'live supplier feed offline in this preview — catalogue results below'

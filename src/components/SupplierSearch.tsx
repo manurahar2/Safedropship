@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, ExternalLink, Loader2, Search, Sparkles, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2, ExternalLink, Loader2, PackageCheck, Search, Sparkles, X } from 'lucide-react'
+import { useInstalledApps } from '../data/installedApps'
 import {
   SOURCING_TABS, catalogMatches, searchSourcing, saveSourcedProduct,
   type SourcedProduct, type SourcingSupplierId, type SupplierStatus,
@@ -24,31 +26,53 @@ const guessSellingPrice = (item: SourcedProduct) =>
  * fills any supplier whose live feed is quiet, so the grid is never empty.
  */
 export default function SupplierSearch({ notify, onImported, guard, initialQuery = '' }: { notify: (message: string) => void; onImported?: (productId: string) => void; guard?: () => boolean; initialQuery?: string }) {
+  const { count: installedCount } = useInstalledApps()
   const [tab, setTab] = useState<SourcingSupplierId>('all')
+  const [installedOnly, setInstalledOnly] = useState(false)
   const [query, setQuery] = useState(initialQuery)
   const [activeQuery, setActiveQuery] = useState(initialQuery.trim().length >= 2 ? initialQuery.trim() : '')
-  const [response, setResponse] = useState<{ key: string; results: SourcedProduct[]; suppliers: SupplierStatus[]; loading: boolean }>({
-    key: '', results: [], suppliers: [], loading: false,
+  const [response, setResponse] = useState<{ key: string; results: SourcedProduct[]; suppliers: SupplierStatus[]; loading: boolean; message: string }>({
+    key: '', results: [], suppliers: [], loading: false, message: '',
   })
   const [detail, setDetail] = useState<SourcedProduct | null>(null)
   const [imported, setImported] = useState<string[]>([])
 
-  const resultKey = `${tab}|${activeQuery}`
-  const catalogPreview = useMemo(() => catalogMatches(activeQuery, tab), [activeQuery, tab])
+  const resultKey = `${tab}|${activeQuery}|${installedOnly ? 'installed' : 'all'}`
+  const catalogPreview = useMemo(
+    () => (installedOnly ? [] : catalogMatches(activeQuery, tab)),
+    [activeQuery, tab, installedOnly],
+  )
   const settled = response.key === resultKey
   const results = settled ? response.results : catalogPreview
   const statuses = settled ? response.suppliers : []
   const loading = settled && response.loading
 
-  const runSearch = async (nextTab: SourcingSupplierId, nextQuery: string) => {
-    const key = `${nextTab}|${nextQuery}`
+  const runSearch = async (nextTab: SourcingSupplierId, nextQuery: string, nextInstalledOnly = installedOnly) => {
+    const key = `${nextTab}|${nextQuery}|${nextInstalledOnly ? 'installed' : 'all'}`
     if (nextQuery.trim().length < 2) {
-      setResponse({ key, results: catalogMatches('', nextTab), suppliers: [], loading: false })
+      setResponse({
+        key,
+        results: nextInstalledOnly ? [] : catalogMatches('', nextTab),
+        suppliers: [],
+        loading: false,
+        message: '',
+      })
       return
     }
     setResponse(prev => ({ ...prev, key, loading: true }))
-    const outcome = await searchSourcing(nextQuery, nextTab)
-    setResponse({ key, results: outcome.results, suppliers: outcome.suppliers, loading: false })
+    const outcome = await searchSourcing(nextQuery, nextTab, nextInstalledOnly)
+    setResponse({
+      key,
+      results: outcome.results,
+      suppliers: outcome.suppliers,
+      loading: false,
+      message: outcome.error ?? '',
+    })
+  }
+
+  const switchScope = (next: boolean) => {
+    setInstalledOnly(next)
+    void runSearch(tab, activeQuery, next)
   }
 
   const submit = () => {
@@ -123,6 +147,32 @@ export default function SupplierSearch({ notify, onImported, guard, initialQuery
             {liveCount > 0 ? `${liveCount} live supplier result${liveCount === 1 ? '' : 's'}` : 'Verified catalogue results'} · {results.length} total
           </span>
         </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-glassborder pt-2.5">
+          <span className="text-[10px] uppercase tracking-wide text-slate-500 mr-1">Search scope</span>
+          <button
+            onClick={() => switchScope(true)}
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition ${installedOnly
+              ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+              : 'border-glassborder text-slate-300 hover:border-slate-500/50'}`}
+          >
+            <PackageCheck className="h-3.5 w-3.5" /> My Installed Apps Only
+            <span className="rounded-full bg-navy-950 px-1.5 text-[9px]">{installedCount}</span>
+          </button>
+          <button
+            onClick={() => switchScope(false)}
+            className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${!installedOnly
+              ? 'border-maroon-600/50 bg-maroon-700/25 text-maroon-400'
+              : 'border-glassborder text-slate-300 hover:border-slate-500/50'}`}
+          >
+            All Chinese Suppliers
+          </button>
+          {installedOnly && (
+            <Link to="/apps" className="ml-auto text-[10px] text-slate-400 underline hover:text-white">
+              Install more supplier apps
+            </Link>
+          )}
+        </div>
       </div>
 
       {quiet.length > 0 && (
@@ -138,8 +188,24 @@ export default function SupplierSearch({ notify, onImported, guard, initialQuery
       {results.length === 0 ? (
         <div className="glass-card rounded-2xl p-10 text-center">
           <Search className="w-6 h-6 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm text-slate-300">No products matched “{activeQuery || query}” on this supplier.</p>
-          <p className="text-xs text-slate-500 mt-1">Try another keyword, switch to the All tab, or paste a product link into Import by URL.</p>
+          <p className="text-sm text-slate-300">
+            {installedOnly
+              ? `No installed supplier returned a product for “${activeQuery || query}”.`
+              : `No products matched “${activeQuery || query}” on this supplier.`}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            {installedOnly
+              ? response.message || 'Install and authorize a supplier app, or switch to All Chinese Suppliers.'
+              : 'Try another keyword, switch to the All tab, or paste a product link into Import by URL.'}
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <button onClick={() => switchScope(false)} className="px-3 py-1.5 rounded-lg border border-glassborder text-[11px] font-semibold hover:bg-white/5">
+              Search all Chinese suppliers
+            </button>
+            <Link to="/apps" className="px-3 py-1.5 rounded-lg maroon-btn text-white text-[11px] font-bold">
+              Open Apps &amp; Suppliers
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
