@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, Bell, Building2, CheckCircle2, CreditCard, Loader2, Lock, LogOut,
-  Mail, Save, Settings as Cog, Sparkles, Star, Store, Tag, Truck, User, Zap,
+  AlertTriangle, Bell, Building2, CheckCircle2, CreditCard, Download, ExternalLink, Loader2, Lock, LogOut,
+  Mail, Puzzle, Save, Settings as Cog, Sparkles, Star, Store, Tag, Truck, User, Zap,
   type LucideIcon,
 } from 'lucide-react'
+import { EXTENSION_FILES } from '../lib/chromeExtension'
+import { downloadBlob, zipTextFiles } from '../lib/zip'
 import { apiService } from '../data/apiService'
 import { useStore } from '../data/useStore'
 import {
@@ -161,6 +163,11 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
     setBusy('')
   }
 
+  const downloadExtension = () => {
+    downloadBlob(zipTextFiles(EXTENSION_FILES), 'safedropship-chrome-extension.zip')
+    notify('Extension downloaded — unzip it, then load it from chrome://extensions')
+  }
+
   const logout = () => {
     apiService.auth.signOut()
     void signOutUser()
@@ -176,6 +183,8 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
   }
 
   const connectedStores = connections.filter(item => item.kind === 'store')
+  const amazonStores = STORE_APPS.filter(item => item.id.startsWith('amazon-'))
+  const amazonConnection = connections.find(item => item.appId === 'amazon-us')
   const atStoreLimit = plan.maxStores !== null && connectedStores.length >= plan.maxStores
   const repackUnlocked = planAllows(planId, 'repackRouting')
   const brandingUnlocked = planAllows(planId, 'brandingSlip')
@@ -312,6 +321,31 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
               ))}
             </div>
             <div className="text-[10px] text-slate-500">No supplier keys exist in this workspace — the feeds run on SafeDropship's own server credentials.</div>
+          </Card>
+
+          <Card icon={Store} title="Amazon store · 1-click OAuth" desc="Connect amazon.com through Amazon's own approval screen — there is nothing to paste and no token form.">
+            <div className={`rounded-lg border p-3 text-[11px] flex flex-wrap items-center gap-2 ${amazonConnection ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-glassborder bg-navy-900/50 text-slate-300'}`}>
+              <CheckCircle2 className={`w-3.5 h-3.5 ${amazonConnection ? 'text-emerald-400' : 'text-slate-500'}`} />
+              {amazonConnection
+                ? `Amazon US connected as ${amazonConnection.account} — orders and FBA shipments sync automatically.`
+                : 'No Amazon store connected yet. The approval screen takes one click and no keys.'}
+              <button onClick={onOpenApps} className="ml-auto px-3 py-1.5 rounded-lg maroon-btn text-white text-[10px] font-bold">
+                {amazonConnection ? 'Manage in Apps' : 'Connect Amazon'}
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-2">
+              {amazonStores.map(app => {
+                const connection = connections.find(item => item.appId === app.id)
+                return (
+                  <div key={app.id} className={`rounded-lg border p-2.5 ${connection ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-glassborder bg-navy-900/40'}`}>
+                    <div className="text-[11px] font-semibold">{app.name}</div>
+                    <div className={`text-[10px] mt-0.5 ${connection ? 'text-emerald-400' : 'text-slate-500'}`}>
+                      {connection ? 'OAuth connected' : 'Not connected'}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </Card>
         </div>
       )}
@@ -489,6 +523,18 @@ export default function SettingsPage({ notify, onOpenApps }: { notify: (m: strin
           <Card icon={Bell} title="Notifications" desc="Email alerts are sent to your account email.">
             <Toggle label="New order alerts" note="A summary email each time an order syncs from a connected store." checked={settings.notifications.orderEmails} onChange={value => patch('notifications', { orderEmails: value })} />
             <Toggle label="Low stock alerts" note="Sent when supplier stock drops below the zero-cancellation buffer." checked={settings.notifications.lowStockEmails} onChange={value => patch('notifications', { lowStockEmails: value })} />
+          </Card>
+
+          <Card icon={Puzzle} title="Chrome extension" desc="Adds a one-click “Import to SafeDropship” button to AliExpress, 1688, Alibaba, CJ Dropshipping and DSers product pages.">
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={downloadExtension} className="flex items-center gap-1.5 rounded-lg maroon-btn px-4 py-2.5 text-xs font-bold text-white">
+                <Download className="w-3.5 h-3.5" /> Download extension (.zip)
+              </button>
+              <button onClick={() => navigate('/dashboard?section=extension')} className="flex items-center gap-1.5 rounded-lg border border-glassborder px-3 py-2.5 text-xs font-semibold hover:bg-white/5">
+                <ExternalLink className="w-3.5 h-3.5" /> Install steps
+              </button>
+            </div>
+            <div className="text-[10px] text-slate-500">Unzip it, then load it from chrome://extensions → Developer mode → Load unpacked. It reads only the active tab URL and never asks for a supplier API key.</div>
           </Card>
         </div>
       )}

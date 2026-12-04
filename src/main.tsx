@@ -40,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
               <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
               <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
+              <Route path="/settings" element={<RequireAuth><Dashboard /></RequireAuth>} />
               <Route path="/high-demanding" element={discovery('high-demanding')} />
               <Route path="/top-trending" element={discovery('top-trending')} />
               <Route path="/top-rated" element={discovery('top-rated')} />

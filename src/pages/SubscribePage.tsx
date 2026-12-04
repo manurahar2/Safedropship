@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, CreditCard, Loader2, Lock, Shield, Sparkles, Zap } from 'lucide-react'
 import { getValidSession, type AuthSession } from '../data/authService'
 import {
-  PAYMENT_PROVIDERS, SUBSCRIPTION_PLANS, activateSubscription, loadSubscription, startCheckout,
+  PAYMENT_PROVIDERS, SUBSCRIPTION_PLANS, activateSubscription, loadSubscription, skipPlanSelection, startCheckout,
   subscriptionActive, subscriptionPlan,
   type PaymentProvider, type Subscription, type SubscriptionPlanId,
 } from '../data/subscriptionService'
@@ -28,6 +28,7 @@ export default function SubscribePage() {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [skipping, setSkipping] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -100,11 +101,24 @@ export default function SubscribePage() {
 
   const active = subscriptionActive(current)
 
+  /** Skip for now — persist the free workspace state, then open the dashboard. */
+  const skip = async () => {
+    setError('')
+    setSkipping(true)
+    try {
+      await skipPlanSelection()
+      navigate('/dashboard?welcome=1', { replace: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not skip plan selection. Try again.')
+      setSkipping(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-navy-900 text-white">
       <header className="border-b border-glassborder">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-          <button onClick={() => navigate('/')} className="flex items-center gap-2">
+          <button onClick={() => navigate('/dashboard')} className="flex items-center gap-2" aria-label="SafeDropship dashboard">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg maroon-btn">
               <Shield className="h-4 w-4" />
             </div>
@@ -112,8 +126,12 @@ export default function SubscribePage() {
           </button>
           <div className="flex items-center gap-3 text-[11px] text-slate-400">
             <span className="hidden sm:inline">Signed in as {session?.user.email ?? 'your account'}</span>
-            <button onClick={() => navigate('/dashboard')} className="rounded-lg border border-glassborder px-3 py-1.5 font-semibold hover:bg-white/5">
-              {active ? 'Open dashboard' : 'Skip for now'}
+            <button
+              onClick={() => { if (active) navigate('/dashboard'); else void skip() }}
+              disabled={skipping}
+              className="rounded-lg border border-glassborder px-3 py-1.5 font-semibold hover:bg-white/5 disabled:opacity-60"
+            >
+              {skipping ? 'Opening…' : active ? 'Open dashboard' : 'Skip for now'}
             </button>
           </div>
         </div>

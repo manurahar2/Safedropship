@@ -51,6 +51,8 @@ export type UserProfile = {
   company?: string
   role?: string
   plan?: string
+  /** Set when the customer pressed "Skip for now" on the plan screen. */
+  planSkipped?: boolean
   /** Admin console columns (written on signup/login, never by the user's own UI). */
   authProvider?: string
   phoneNumber?: string

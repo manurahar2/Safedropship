@@ -12,7 +12,7 @@
 import { doc, getDoc } from 'firebase/firestore'
 import { getValidSession } from './authService'
 import { apiFetch, readApiError } from './apiClient'
-import { db, USERS_COLLECTION } from './firebase'
+import { db, USERS_COLLECTION, fetchUserField, patchUserProfile } from './firebase'
 import { savePlan, type PlanId } from './planService'
 
 export type SubscriptionPlanId = 'trial' | 'starter' | 'pro'
@@ -144,6 +144,57 @@ export function subscriptionActive(subscription: Subscription | null): boolean {
   if (subscription.status === 'canceled') return false
   if (!subscription.currentPeriodEnd) return true
   return new Date(subscription.currentPeriodEnd).getTime() > Date.now()
+}
+
+const skipKey = (uid: string) => `safedropship.planSkipped.${uid}`
+
+function readSkipLocal(uid: string): boolean {
+  try {
+    return window.localStorage.getItem(skipKey(uid)) === 'true'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * True once the customer pressed "Skip for now" on the plan screen. It lives on
+ * `users/{uid}` with a browser mirror, so a refresh or restart never sends them
+ * back to checkout.
+ */
+export async function loadPlanSkipped(): Promise<boolean> {
+  const session = await getValidSession()
+  if (!session) return false
+  const uid = session.user.id
+  if (readSkipLocal(uid)) return true
+  const stored = await fetchUserField<unknown>(uid, 'planSkipped')
+  if (stored === true) {
+    try {
+      window.localStorage.setItem(skipKey(uid), 'true')
+    } catch {
+      /* ignore */
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Skip for now — records the default free workspace state on the profile and in
+ * this browser before the caller navigates, so the route guard never redirects back.
+ */
+export async function skipPlanSelection(): Promise<void> {
+  const session = await getValidSession()
+  if (!session) throw new Error('Log in before opening the workspace.')
+  const uid = session.user.id
+  try {
+    window.localStorage.setItem(skipKey(uid), 'true')
+  } catch {
+    /* private mode: the Firestore flag still unlocks the workspace */
+  }
+  const saved = await patchUserProfile(uid, { planSkipped: true })
+  if (!saved && !readSkipLocal(uid)) {
+    throw new Error('Could not record your choice. Try again in a moment.')
+  }
 }
 
 function subscriptionRef(uid: string) {

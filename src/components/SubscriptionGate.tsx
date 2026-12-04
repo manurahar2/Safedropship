@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
-import { loadSubscription, subscriptionActive, type Subscription } from '../data/subscriptionService'
+import { loadPlanSkipped, loadSubscription, subscriptionActive, type Subscription } from '../data/subscriptionService'
 
 /**
  * Login → pay → ready. The dashboard only renders for an account with an active
@@ -10,13 +10,20 @@ import { loadSubscription, subscriptionActive, type Subscription } from '../data
  */
 export default function SubscriptionGate({ children }: { children: React.ReactNode }) {
   const [subscription, setSubscription] = useState<Subscription | null>(null)
+  const [skipped, setSkipped] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
-    loadSubscription()
-      .then(next => { if (!cancelled) setSubscription(next) })
-      .catch(() => { /* treat as no subscription */ })
+    Promise.all([
+      loadSubscription().catch(() => null),
+      loadPlanSkipped().catch(() => false),
+    ])
+      .then(([next, skip]) => {
+        if (cancelled) return
+        setSubscription(next)
+        setSkipped(skip)
+      })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
@@ -29,6 +36,6 @@ export default function SubscriptionGate({ children }: { children: React.ReactNo
     )
   }
 
-  if (!subscriptionActive(subscription)) return <Navigate to="/subscribe" replace />
+  if (!subscriptionActive(subscription) && !skipped) return <Navigate to="/subscribe" replace />
   return <>{children}</>
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Shield, ShieldCheck, LayoutDashboard, Search, ShoppingCart, Factory,
   Warehouse, Bell, ChevronDown, Zap, CheckCircle2, AlertTriangle,
@@ -70,6 +70,8 @@ type NavEntry = { id: string; label: string; icon: LucideIcon; badge?: number }
 
 /** Sidebar entries that open a dedicated route instead of an in-page section. */
 const NAV_ROUTES: Record<string, string> = {
+  'command': '/dashboard',
+  'settings': '/settings',
   'high-demanding': '/high-demanding',
   'top-trending': '/top-trending',
   'top-rated': '/top-rated',
@@ -78,23 +80,21 @@ const NAV_ROUTES: Record<string, string> = {
   'my-installed-apps': '/my-installed-apps',
 }
 
+/** The primary left-hand navigation, in the order a seller works through the app. */
+const primaryNav: NavEntry[] = [
+  { id: 'command', label: 'Home', icon: LayoutDashboard },
+  { id: 'importer', label: 'Products', icon: Search },
+  { id: 'high-demanding', label: 'High Demanding Products', icon: Flame },
+  { id: 'top-trending', label: 'Top Trending', icon: TrendingUp },
+  { id: 'top-rated', label: 'Top Rated', icon: Star },
+  { id: 'apps-marketplace', label: 'Apps & Suppliers', icon: Store },
+  { id: 'my-installed-apps', label: 'My Installed Apps', icon: PackageCheck },
+  { id: 'settings', label: 'Settings', icon: Cog },
+]
+
 const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
   {
-    id: 'winning', label: 'Winning Products', items: [
-      { id: 'high-demanding', label: 'High Demanding Products', icon: Flame },
-      { id: 'top-trending', label: 'Top Trending', icon: TrendingUp },
-      { id: 'top-rated', label: 'Top Rated', icon: Star },
-    ],
-  },
-  {
-    id: 'apps', label: 'Apps', items: [
-      { id: 'apps-marketplace', label: 'Apps & Suppliers', icon: Store },
-      { id: 'my-installed-apps', label: 'My Installed Apps', icon: PackageCheck },
-    ],
-  },
-  {
     id: 'sourcing', label: 'Sourcing', items: [
-      { id: 'importer', label: 'Products', icon: Search },
       { id: 'factories', label: 'Factories', icon: Factory },
       { id: 'brands', label: 'Brands', icon: Tag },
       { id: 'mapping', label: 'Sourcing', icon: Layers },
@@ -118,7 +118,6 @@ const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
       { id: 'services', label: 'Services', icon: Warehouse },
       { id: 'apps', label: 'Apps', icon: Plug },
       { id: 'extension', label: 'Download Extension', icon: Download },
-      { id: 'settings', label: 'Settings', icon: Cog },
       { id: 'myhub', label: 'My SafeDropship', icon: Shield },
       { id: 'admin', label: 'Admin Panel', icon: Shield },
       { id: 'owner-console', label: 'Owner Console', icon: Crown },
@@ -174,6 +173,7 @@ const badgeIcon: Record<SafetyBadge, typeof ShieldCheck> = {
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const { auth } = useStore()
   const dashboard = useDashboardMetrics()
@@ -183,7 +183,12 @@ export default function Dashboard() {
     return auth?.role ?? 'seller'
   })
   const [roleOpen, setRoleOpen] = useState(false)
-  const [active, setActive] = useState(() => searchParams.get('section') ?? startingSection(role))
+  const [active, setActive] = useState(() => {
+    const section = searchParams.get('section')
+    if (section) return section
+    if (location.pathname === '/settings') return 'settings'
+    return startingSection(role)
+  })
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [rail, setRail] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ winning: true, apps: true, sourcing: true, community: true, workspace: true })
@@ -207,8 +212,10 @@ export default function Dashboard() {
   const select = (id: string) => {
     const route = NAV_ROUTES[id]
     setSidebarOpen(false)
-    if (route) { navigate(route); return }
+    if (route) { setActive(id); navigate(route); return }
     setActive(id)
+    // Keep the URL honest so a refresh re-opens the same section.
+    if (location.pathname !== '/dashboard') navigate(`/dashboard?section=${encodeURIComponent(id)}`)
   }
   const initials = auth
     ? auth.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()
@@ -225,6 +232,18 @@ export default function Dashboard() {
     navigate('/dashboard', { replace: true })
   }, [searchParams, navigate])
 
+  // The /settings route and /dashboard?section=… both drive the visible section.
+  useEffect(() => {
+    const next = location.pathname === '/settings'
+      ? 'settings'
+      : location.pathname === '/dashboard'
+        ? new URLSearchParams(location.search).get('section') ?? 'command'
+        : null
+    if (!next) return
+    const timer = window.setTimeout(() => setActive(next), 0)
+    return () => window.clearTimeout(timer)
+  }, [location.pathname, location.search])
+
   return (
     <div className="h-screen flex flex-col bg-navy-900 text-white overflow-hidden">
       <OfferRibbon />
@@ -234,7 +253,7 @@ export default function Dashboard() {
           <button className="lg:hidden p-2 rounded hover:bg-white/10" onClick={() => setSidebarOpen(!sidebarOpen)}>
             <Menu className="w-5 h-5" />
           </button>
-          <button onClick={() => navigate('/')} className="flex items-center gap-2">
+          <button onClick={() => navigate('/dashboard')} className="flex items-center gap-2" aria-label="SafeDropship dashboard" title="Go to dashboard">
             <div className="w-8 h-8 rounded-lg maroon-btn flex items-center justify-center">
               <Shield className="w-4 h-4 text-white" />
             </div>
@@ -274,6 +293,15 @@ export default function Dashboard() {
           <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slateblue-600/15 border border-slateblue-500/30 text-slate-200 text-xs font-semibold">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> 24/7 Cloud Sync
           </div>
+          <button
+            onClick={() => navigate('/settings')}
+            className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-slate-300 hover:bg-white/5 hover:text-white transition"
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Cog className="w-5 h-5" />
+            <span className="hidden lg:block text-xs font-semibold">Settings</span>
+          </button>
           <button className="relative p-2 rounded-lg hover:bg-white/5 transition" onClick={() => notify('Shield gatekeeper active — all clear')}>
             <Bell className="w-5 h-5 text-slate-300" />
             <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-maroon-500" />
@@ -299,7 +327,21 @@ export default function Dashboard() {
           style={{ width: rail ? 80 : 256, minWidth: rail ? 80 : 256 }}
           className={`${sidebarOpen ? 'fixed inset-y-0 left-0 top-16 z-30' : 'hidden'} lg:flex shrink-0 max-w-[256px] bg-navy-950 border-r border-glassborder flex-col overflow-hidden`}
         >
-          <div className="px-2.5 pt-4 pb-2 flex items-center gap-2">
+          <div className="px-2.5 pt-3 pb-1">
+            <button
+              onClick={() => navigate('/dashboard')}
+              title="SafeDropship — go to dashboard"
+              aria-label="SafeDropship dashboard"
+              className={`flex items-center gap-2 w-full rounded-lg py-1 hover:bg-white/5 transition ${rail ? 'justify-center' : 'px-1'}`}
+            >
+              <div className="w-8 h-8 rounded-lg maroon-btn flex items-center justify-center shrink-0">
+                <Shield className="w-4 h-4 text-white" />
+              </div>
+              {!rail && <span className="font-bold text-sm text-white">SafeDropship</span>}
+            </button>
+          </div>
+
+          <div className="px-2.5 pt-2 pb-2 flex items-center gap-2">
             {!rail && (
               <div className="min-w-0 px-1">
                 <div className="text-[10px] uppercase tracking-widest text-slate-500">Workspace</div>
@@ -318,7 +360,15 @@ export default function Dashboard() {
           <nav className="flex-1 py-2 px-2 space-y-1 overflow-y-auto">
             {role === 'seller' ? (
               <>
-                <NavButton item={{ id: 'command', label: 'Command Center', icon: LayoutDashboard }} active={active} rail={rail} onSelect={select} />
+                {primaryNav.map(item => (
+                  <NavButton
+                    key={item.id}
+                    item={item.id === 'my-installed-apps' ? { ...item, badge: installedApps.count } : item}
+                    active={active}
+                    rail={rail}
+                    onSelect={select}
+                  />
+                ))}
                 {sellerGroups.map(group => {
                   const open = openGroups[group.id] ?? true
                   const groupActive = group.items.some(item => item.id === active)
@@ -335,13 +385,7 @@ export default function Dashboard() {
                           </button>
                         )}
                       {(open || rail) && group.items.map(item => (
-                        <NavButton
-                          key={item.id}
-                          item={item.id === 'my-installed-apps' ? { ...item, badge: installedApps.count } : item}
-                          active={active}
-                          rail={rail}
-                          onSelect={select}
-                        />
+                        <NavButton key={item.id} item={item} active={active} rail={rail} onSelect={select} />
                       ))}
                     </div>
                   )
