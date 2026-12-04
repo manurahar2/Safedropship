@@ -146,6 +146,19 @@ async function currentUser(): Promise<User | null> {
   return auth.currentUser
 }
 
+/**
+ * Resolves once Firebase has restored the persisted session (or confirmed there
+ * is none). The app renders a splash screen until this settles, so a refresh can
+ * never bounce a signed-in user to the login page before the check completes.
+ */
+export async function authReady(): Promise<User | null> {
+  return currentUser()
+}
+
+export function currentAuthUser(): User | null {
+  return auth.currentUser
+}
+
 /** Returns the signed-in session, or null for guests. */
 export async function getValidSession(): Promise<AuthSession | null> {
   const user = await currentUser()

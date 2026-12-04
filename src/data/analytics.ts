@@ -1,4 +1,14 @@
 import { netProfit, type CurrencyCode, type Product } from './products'
+import type { Order } from './apiService'
+
+/**
+ * Revenue reporting.
+ *
+ * Every number on the analytics screens is computed from the orders actually
+ * stored under `users/{uid}/orders` (or synced from a connected marketplace) —
+ * there is no modelled or sample sales data. A new account therefore reports
+ * $0.00, 0 units and a flat chart until its first real order exists.
+ */
 
 /** Currency conversion table used to roll marketplace prices into USD reporting. */
 const FX: Record<CurrencyCode, number> = { USD: 1, GBP: 1.27, EUR: 1.08, INR: 0.012 }
@@ -35,8 +45,6 @@ export const HORIZONS: { key: HorizonKey; label: string; short: string; days: nu
 
 export const horizonLabel = (key: HorizonKey) => HORIZONS.find(h => h.key === key)?.label ?? 'Custom range'
 
-const growthRate = (product: Product) => 0.15 + (product.demand.score / 100) * 0.45
-
 export type ChannelRow = {
   marketplace: string
   currency: CurrencyCode
@@ -72,6 +80,7 @@ export type Analytics = {
   series: SeriesPoint[]
   flagged: ProductRow[]
   best: ProductRow | null
+  orderCount: number
 }
 
 type Bucket = { label: string; days: number }
@@ -96,84 +105,91 @@ export function horizonBuckets(days: number): Bucket[] {
     }))
   }
   const years = Math.max(2, Math.round(days / 365))
-  return Array.from({ length: Math.min(years, 20) }, (_, index) => ({
+  const count = Math.min(years, 20)
+  return Array.from({ length: count }, (_, index) => ({
     label: `Y${index + 1}`,
-    days: days / Math.min(years, 20),
+    days: days / count,
   }))
 }
 
-function scaleFor(product: Product, days: number) {
-  if (days <= 30) return days / 30
-  const years = Math.min(days / 365, 20)
-  const averageLift = 1 + (growthRate(product) * years) / 2
-  return (days / 30) * averageLift
+/** Products and order lines name the same SKU slightly differently. */
+const nameKey = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/).slice(0, 2).join(' ')
+
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+/** Net profit of one real order once supplier, shipping, prep and fees are paid. */
+function orderProfit(order: Order, product: Product) {
+  const unitPrice = order.qty > 0 ? order.total / order.qty : order.total
+  return netProfit(unitPrice, product.cost, product.shipping, product.badge !== 'safe').net * Math.max(order.qty, 1)
 }
 
-export function productChannels(product: Product, days: number): ChannelRow[] {
-  const scale = scaleFor(product, days)
-  return product.channels.map(channel => {
-    const priceUsd = toUsd(channel.price, channel.currency)
-    const units = channel.units * scale
-    const perUnit = netProfit(priceUsd, product.cost, product.shipping, product.badge !== 'safe')
-    const revenueUsd = units * priceUsd
-    const profitUsd = units * perUnit.net
-    return {
-      marketplace: channel.marketplace,
-      currency: channel.currency,
-      price: channel.price,
-      units,
-      revenueUsd,
-      profitUsd,
-      marginPct: revenueUsd > 0 ? (profitUsd / revenueUsd) * 100 : 0,
-    }
-  })
-}
-
-export function buildProductRow(product: Product, days: number): ProductRow {
-  const channels = productChannels(product, days)
-  const revenue = channels.reduce((sum, channel) => sum + channel.revenueUsd, 0)
-  const profit = channels.reduce((sum, channel) => sum + channel.profitUsd, 0)
-  const units = channels.reduce((sum, channel) => sum + channel.units, 0)
-  const marginPct = revenue > 0 ? (profit / revenue) * 100 : 0
-  return {
-    product,
-    units,
-    revenue,
-    profit,
-    marginPct,
-    channels,
-    flagged: channels.some(channel => channel.units > 0 && channel.marginPct < 15) || (marginPct < 15 && revenue > 0),
-  }
-}
-
-export function buildAnalytics(products: Product[], days: number): Analytics {
+export function buildAnalytics(products: Product[], days: number, orders: Order[] = [], now = Date.now()): Analytics {
   const safeDays = Math.max(1, Math.min(Math.round(days) || 1, 7300))
+  const windowMs = safeDays * 86_400_000
+  const start = now - windowMs
+
+  const inWindow = orders.filter(order => {
+    if (!order.createdAt) return true
+    const at = new Date(order.createdAt).getTime()
+    return Number.isFinite(at) ? at >= start && at <= now : true
+  })
+
   const rows = products
-    .map(product => buildProductRow(product, safeDays))
+    .map(product => {
+      const matched = inWindow.filter(order => nameKey(order.product) === nameKey(product.name))
+      const units = matched.reduce((sum, order) => sum + Math.max(order.qty, 0), 0)
+      const revenue = matched.reduce((sum, order) => sum + (Number.isFinite(order.total) ? order.total : 0), 0)
+      const profit = matched.reduce((sum, order) => sum + orderProfit(order, product), 0)
+
+      const byStore = new Map<string, { units: number; revenue: number; profit: number }>()
+      for (const order of matched) {
+        const key = order.store || 'Direct'
+        const current = byStore.get(key) ?? { units: 0, revenue: 0, profit: 0 }
+        current.units += Math.max(order.qty, 0)
+        current.revenue += Number.isFinite(order.total) ? order.total : 0
+        current.profit += orderProfit(order, product)
+        byStore.set(key, current)
+      }
+
+      const channels: ChannelRow[] = [...byStore.entries()].map(([marketplace, totals]) => ({
+        marketplace,
+        currency: 'USD' as CurrencyCode,
+        price: totals.units > 0 ? round2(totals.revenue / totals.units) : 0,
+        units: totals.units,
+        revenueUsd: round2(totals.revenue),
+        profitUsd: round2(totals.profit),
+        marginPct: totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0,
+      }))
+
+      const marginPct = revenue > 0 ? (profit / revenue) * 100 : 0
+      return {
+        product,
+        units,
+        revenue: round2(revenue),
+        profit: round2(profit),
+        marginPct,
+        channels,
+        flagged: revenue > 0 && (marginPct < 15 || channels.some(channel => channel.units > 0 && channel.marginPct < 15)),
+      } satisfies ProductRow
+    })
     .sort((a, b) => b.profit - a.profit)
 
-  const gross = rows.reduce((sum, row) => sum + row.revenue, 0)
-  const profit = rows.reduce((sum, row) => sum + row.profit, 0)
+  const gross = round2(rows.reduce((sum, row) => sum + row.revenue, 0))
+  const profit = round2(rows.reduce((sum, row) => sum + row.profit, 0))
   const units = rows.reduce((sum, row) => sum + row.units, 0)
 
-  const series = horizonBuckets(safeDays).map(bucket => {
-    const revenue = products.reduce((sum, product) => {
-      const scale = scaleFor(product, bucket.days)
-      return sum + product.channels.reduce((inner, channel) => {
-        const priceUsd = toUsd(channel.price, channel.currency)
-        return inner + channel.units * scale * priceUsd
-      }, 0)
-    }, 0)
-    const bucketProfit = products.reduce((sum, product) => {
-      const scale = scaleFor(product, bucket.days)
-      return sum + product.channels.reduce((inner, channel) => {
-        const priceUsd = toUsd(channel.price, channel.currency)
-        const perUnit = netProfit(priceUsd, product.cost, product.shipping, product.badge !== 'safe')
-        return inner + channel.units * scale * perUnit.net
-      }, 0)
-    }, 0)
-    return { label: bucket.label, revenue, profit: bucketProfit }
-  })
+  const buckets = horizonBuckets(safeDays)
+  const series: SeriesPoint[] = buckets.map(bucket => ({ label: bucket.label, revenue: 0, profit: 0 }))
+  for (const order of inWindow) {
+    const product = products.find(item => nameKey(item.name) === nameKey(order.product))
+    if (!product) continue
+    const at = order.createdAt ? new Date(order.createdAt).getTime() : now
+    const elapsed = Number.isFinite(at) ? Math.max(0, Math.min(now - start, at - start)) : windowMs
+    const index = Math.min(buckets.length - 1, Math.floor((elapsed / windowMs) * buckets.length))
+    series[index].revenue = round2(series[index].revenue + (Number.isFinite(order.total) ? order.total : 0))
+    series[index].profit = round2(series[index].profit + orderProfit(order, product))
+  }
 
   return {
     days: safeDays,
@@ -188,6 +204,7 @@ export function buildAnalytics(products: Product[], days: number): Analytics {
     series,
     flagged: rows.filter(row => row.flagged && row.revenue > 0),
     best: rows.find(row => row.profit > 0) ?? null,
+    orderCount: inWindow.length,
   }
 }
 

@@ -127,3 +127,18 @@ export async function downloadZip(files: { name: string; url: string }[], zipNam
 }
 
 export { saveBlob }
+
+/** Zips in-memory text files (used for the downloadable Chrome extension). */
+export function zipTextFiles(files: { name: string; content: string }[]): Blob {
+  const encoder = new TextEncoder()
+  const entries: Entry[] = files.map(file => {
+    const data = encoder.encode(file.content)
+    return { name: file.name, data, crc: crc32(data), offset: 0 }
+  })
+  return buildZip(entries)
+}
+
+/** Triggers a browser download for a generated archive. */
+export function downloadBlob(blob: Blob, filename: string) {
+  saveBlob(blob, filename)
+}

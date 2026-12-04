@@ -9,6 +9,7 @@ import ProductIntelligence from './pages/ProductIntelligence'
 import AdminPanel from './pages/AdminPanel'
 import ResetPassword from './pages/ResetPassword'
 import { ShippingProvider } from './components/ShippingProvider'
+import AuthBoot from './components/AuthBoot'
 import PlanProvider from './components/PlanProvider'
 import RequireAuth from './components/RequireAuth'
 
@@ -16,19 +17,21 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <PlanProvider>
-      <ShippingProvider>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
-        <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
-        <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
-        <Route path="/app" element={<Workspace />} />
-        <Route path="/app/pricing" element={<Workspace initialView="billing" />} />
-        <Route path="/pricing" element={<Workspace initialView="billing" />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      </ShippingProvider>
+        <ShippingProvider>
+          <AuthBoot>
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
+              <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+              <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
+              <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
+              <Route path="/app" element={<Workspace />} />
+              <Route path="/app/pricing" element={<Workspace initialView="billing" />} />
+              <Route path="/pricing" element={<Workspace initialView="billing" />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </AuthBoot>
+        </ShippingProvider>
       </PlanProvider>
     </BrowserRouter>
   </StrictMode>,

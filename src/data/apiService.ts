@@ -11,8 +11,8 @@ import { loadWorkspaceSnapshot, scheduleWorkspaceSync } from './workspaceSync'
  * devices — all mutations funnel through the single `commit()` point.
  */
 
-const STORAGE_KEY = 'safedropship.state.v2'
-export const STATE_VERSION = 2
+const STORAGE_KEY = 'safedropship.state.v3'
+export const STATE_VERSION = 3
 
 export type Role = 'seller' | 'supplier' | 'prep'
 export type Rounding = '.99' | '.95' | '$1'
@@ -71,6 +71,8 @@ export type Order = {
   store: string
   customer: string
   product: string
+  /** ISO timestamp of the real marketplace order; reporting buckets by this. */
+  createdAt?: string
   supplier: string
   supplierLang: SupplierLang
   qty: number
@@ -256,7 +258,6 @@ export function applyRule(rule: PricingRule, cost: number) {
 }
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 
 export const seedMappings: Mapping[] = [
   { id: 'map-1', storeProduct: 'Magnetic Wireless Charging Stand', sku: 'CHG-STAND-BLK', primary: 'Shenzhen VoltTech Factory', backup: 'CJ Direct · Yiwu Hub', type: 'Standard', markup: 'Standard markup · +150%' },
@@ -264,91 +265,37 @@ export const seedMappings: Mapping[] = [
   { id: 'map-3', storeProduct: 'Silicone Kitchen Utensil 12-Piece Set', sku: 'KIT-UTENSIL-12', primary: 'AliExpress · HomeEase', backup: '1688 · HomeLife Factory', type: '3-Pack Bundle', markup: 'High-ticket markup · +190%' },
 ]
 
+/**
+ * A brand-new account starts empty: no orders, no revenue, no supplier quotes,
+ * no inbound parcels and no store connections. The product catalogue ships as
+ * reference content — every order-driven number is derived from the account's
+ * real Firestore data, so KPIs read $0.00 / 0 until a real order exists.
+ */
 export function seedState(): AppState {
   return {
     version: STATE_VERSION,
-    products: clone(catalog),
+    products: clone(catalog).map(product => ({
+      ...product,
+      channels: product.channels.map(channel => ({ ...channel, units: 0 })),
+    })),
     rules: [
       { id: 'r1', name: 'Standard markup', markupPct: 150, fixed: 1, rounding: '.99', shipping: 2.4 },
       { id: 'r2', name: 'High-ticket markup', markupPct: 190, fixed: 4, rounding: '.99', shipping: 4.6 },
       { id: 'r3', name: 'Impulse-volume markup', markupPct: 240, fixed: 0, rounding: '$1', shipping: 2.2 },
     ],
     stores: [
-      { id: 'amz-us', name: 'Amazon US', region: 'North America', connected: true, orders30d: 486 },
-      { id: 'amz-uk', name: 'Amazon UK', region: 'United Kingdom', connected: true, orders30d: 212 },
-      { id: 'amz-in', name: 'Amazon IN', region: 'India', connected: true, orders30d: 168 },
-      { id: 'flipkart', name: 'Flipkart', region: 'India', connected: true, orders30d: 141 },
-      { id: 'shopify', name: 'Shopify Store', region: 'Global', connected: true, orders30d: 204 },
-      { id: 'ebay-uk', name: 'eBay UK', region: 'United Kingdom', connected: true, orders30d: 73 },
+      { id: 'amz-us', name: 'Amazon US', region: 'North America', connected: false, orders30d: 0 },
+      { id: 'amz-uk', name: 'Amazon UK', region: 'United Kingdom', connected: false, orders30d: 0 },
+      { id: 'amz-in', name: 'Amazon IN', region: 'India', connected: false, orders30d: 0 },
+      { id: 'flipkart', name: 'Flipkart', region: 'India', connected: false, orders30d: 0 },
+      { id: 'shopify', name: 'Shopify Store', region: 'Global', connected: false, orders30d: 0 },
+      { id: 'ebay-uk', name: 'eBay UK', region: 'United Kingdom', connected: false, orders30d: 0 },
     ],
-    orders: [
-      { id: 'SD-1042', store: 'Amazon US', customer: 'J. Miller', product: 'Magnetic Wireless Charging Stand', supplier: 'Shenzhen VoltTech Factory', supplierLang: 'zh', qty: 1, total: 42.9, stage: 0, tracking: '—', verified: false, lock: buildLock('zh', iso(1000 * 60 * 240), iso(1000 * 60 * 236)), shipTo: { name: 'J. Miller', line1: '2847 Maple Grove Dr', line2: 'Apt 12', city: 'Columbus', state: 'OH', postal: '43215', country: 'United States', phone: '+1 614 555 0182' } },
-      { id: 'SD-1043', store: 'Shopify Store', customer: 'A. Patel', product: 'Portable Blender Pro 400ml', supplier: 'CJ Direct · Yiwu Hub', supplierLang: 'zh', qty: 2, total: 68.5, stage: 1, tracking: 'YT2503128877', verified: false, lock: buildLock('zh', iso(1000 * 60 * 190), iso(1000 * 60 * 187)), shipTo: { name: 'A. Patel', line1: 'Flat 402, Sunrise Residency', line2: 'Baner Road', city: 'Pune', state: 'Maharashtra', postal: '411045', country: 'India', phone: '+91 98220 41120' } },
-      { id: 'SD-1044', store: 'eBay UK', customer: 'S. Brown', product: 'Smart Fitness Band X9', supplier: 'Guangzhou FitLine Co.', supplierLang: 'zh', qty: 1, total: 31.2, stage: 2, tracking: 'DHL-884120391', verified: true, stockLow: true, lock: buildLock('zh', iso(1000 * 60 * 420), iso(1000 * 60 * 415)), shipTo: { name: 'S. Brown', line1: '42 Kingsway', line2: 'Didsbury', city: 'Manchester', postal: 'M19 2LL', country: 'United Kingdom', phone: '+44 7700 900412' } },
-      { id: 'SD-1045', store: 'Flipkart', customer: 'R. Sharma', product: 'Silicone Kitchen Utensil Set', supplier: 'HomeEase India · Jaipur', supplierLang: 'en', qty: 1, total: 38.4, stage: 2, tracking: 'FDX-99120455', verified: true, shipTo: { name: 'R. Sharma', line1: '77 Sector 18', line2: 'Block C', city: 'Noida', state: 'Uttar Pradesh', postal: '201301', country: 'India', phone: '+91 98110 55221' } },
-      { id: 'SD-1046', store: 'Amazon IN', customer: 'K. Rao', product: 'Magnetic Wireless Charging Stand', supplier: 'Shenzhen VoltTech Factory', supplierLang: 'zh', qty: 3, total: 96.0, stage: 3, tracking: 'INP-55120988', verified: true, lock: buildLock('zh', iso(1000 * 60 * 1150), iso(1000 * 60 * 1144)), shipTo: { name: 'K. Rao', line1: '12-4-88, Road No. 3', line2: 'Banjara Hills', city: 'Hyderabad', state: 'Telangana', postal: '500034', country: 'India', phone: '+91 90000 21874' } },
-      { id: 'SD-1047', store: 'Amazon UK', customer: 'L. Evans', product: 'Portable Blender Pro 400ml', supplier: 'CJ Direct · Yiwu Hub', supplierLang: 'zh', qty: 1, total: 34.5, stage: 1, tracking: 'YUN-33419027', verified: false, lock: buildLock('zh', iso(1000 * 60 * 35), null), shipTo: { name: 'L. Evans', line1: '9 Priory Close', line2: 'Clifton', city: 'Bristol', postal: 'BS8 2TP', country: 'United Kingdom', phone: '+44 7700 900788' } },
-    ],
-    mappings: clone(seedMappings),
-    rfqs: [
-      { id: 'RFQ-2210', buyer: 'Dropshipper #184 · Amazon US', product: 'Magnetic Charging Stand · OEM box', qty: 2000, unitPrice: 4.8, kind: 'B2B', oem: true, status: 'Escrow Secured' },
-      { id: 'RFQ-2211', buyer: 'Dropshipper #221 · Shopify', product: 'Silicone Utensil Set · private label', qty: 5000, unitPrice: 3.2, kind: 'B2B', oem: true, status: 'Awaiting Quote' },
-      { id: 'RFQ-2212', buyer: 'Dropshipper #099 · eBay UK', product: 'Smart Fitness Band X9 · 1 unit blind', qty: 40, unitPrice: 5.4, kind: 'Dropship', oem: false, status: 'Awaiting Quote' },
-    ],
-    listings: [
-      {
-        id: 'LST-8801', name: 'Magnetic Wireless Charging Stand', sku: 'CHG-STAND-BLK',
-        origin: 'China · Shenzhen', category: 'Charging & Mobile Accessories',
-        baseCost: 6.4, moq: 50, leadTime: '2–4 days',
-        tiers: [{ minQty: 50, price: 6.4 }, { minQty: 500, price: 5.9 }, { minQty: 2000, price: 5.2 }],
-        checks: { license: true, blind: true, sla: true, defect: true, carrier: true },
-        createdAt: Date.now() - 1000 * 60 * 60 * 24 * 46,
-      },
-      {
-        id: 'LST-8802', name: 'Silicone Kitchen Utensil 12-Piece Set', sku: 'KIT-UTENSIL-12',
-        origin: 'India · Jaipur', category: 'Kitchen & Home',
-        baseCost: 7.2, moq: 100, leadTime: '4–6 days',
-        tiers: [{ minQty: 100, price: 7.2 }, { minQty: 1000, price: 6.5 }, { minQty: 5000, price: 5.8 }],
-        checks: { license: true, blind: true, sla: true, defect: true, carrier: true },
-        createdAt: Date.now() - 1000 * 60 * 60 * 24 * 31,
-      },
-      {
-        id: 'LST-8803', name: 'Smart Fitness Band X9', sku: 'FIT-BAND-X9',
-        origin: 'China · Guangzhou', category: 'Wearables & Fitness',
-        baseCost: 4.9, moq: 200, leadTime: '5–8 days',
-        tiers: [{ minQty: 200, price: 4.9 }, { minQty: 2000, price: 4.3 }, { minQty: 10000, price: 3.7 }],
-        checks: { license: true, blind: false, sla: true, defect: false, carrier: false },
-        createdAt: Date.now() - 1000 * 60 * 60 * 24 * 9,
-      },
-      {
-        id: 'LST-8804', name: 'Ceramic Nano Skincare Diffuser', sku: 'SEO-DIFF-01',
-        origin: 'South Korea · Seoul', category: 'Beauty & Personal Care',
-        baseCost: 11.8, moq: 50, leadTime: '3–5 days',
-        tiers: [{ minQty: 50, price: 11.8 }, { minQty: 500, price: 10.4 }, { minQty: 2000, price: 9.5 }],
-        checks: { license: true, blind: true, sla: true, defect: false, carrier: true },
-        createdAt: Date.now() - 1000 * 60 * 60 * 24 * 4,
-      },
-    ],
-    inbound: [
-      {
-        id: 'INB-5011', barcode: 'SDX-7741209', supplier: 'CJ Direct · Yiwu Hub',
-        product: 'Portable Blender Pro 400ml', orderId: 'SD-1043', units: 2,
-        receivedAt: iso(1000 * 60 * 60 * 5), checks: { invoice: false, branding: false, repacked: false },
-        label: null, destination: null, dispatchedAt: null,
-      },
-      {
-        id: 'INB-5012', barcode: 'SDX-7741188', supplier: 'Guangzhou FitLine Co.',
-        product: 'Smart Fitness Band X9', orderId: 'SD-1044', units: 1,
-        receivedAt: null, checks: { invoice: false, branding: false, repacked: false },
-        label: null, destination: null, dispatchedAt: null,
-      },
-      {
-        id: 'INB-5013', barcode: 'SDX-7741215', supplier: 'Shenzhen VoltTech Factory',
-        product: 'Magnetic Wireless Charging Stand', orderId: 'SD-1042', units: 1,
-        receivedAt: null, checks: { invoice: false, branding: false, repacked: false },
-        label: null, destination: null, dispatchedAt: null,
-      },
-    ],
+    orders: [],
+    mappings: [],
+    rfqs: [],
+    listings: [],
+    inbound: [],
     settings: { blind: true, tracking: true, buffer: true, sanitizer: true },
     auth: null,
     launches: {},
@@ -361,13 +308,11 @@ function readPersisted(): AppState | null {
     if (!raw) return null
     const parsed = JSON.parse(raw) as AppState
     if (!parsed || parsed.version !== STATE_VERSION) return null
-    // Backfill customer shipping addresses for snapshots stored before 3PL routing existed.
-    const seeded = seedState().orders
-    parsed.orders = parsed.orders.map(order => ({
-      ...order,
-      shipTo: order.shipTo ?? seeded.find(seed => seed.id === order.id)?.shipTo,
-    }))
-    return parsed
+    return {
+      ...parsed,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      products: Array.isArray(parsed.products) ? parsed.products : [],
+    }
   } catch {
     return null
   }
@@ -429,7 +374,7 @@ export const apiService = {
   },
 
   reset() {
-    // Restore seeded demo data but keep the signed-in account on the dashboard.
+    // Back to a clean, zeroed workspace (no orders, no revenue) with the account still signed in.
     state = { ...seedState(), auth: state.auth }
     writePersisted(state)
     listeners.forEach(listener => listener())

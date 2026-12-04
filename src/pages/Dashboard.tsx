@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Shield, ShieldCheck, LayoutDashboard, Search, Link2, ShoppingCart, Factory,
+  Shield, ShieldCheck, LayoutDashboard, Search, ShoppingCart, Factory,
   Warehouse, Bell, ChevronDown, Zap, CheckCircle2, AlertTriangle,
-  TrendingUp, Lock, Globe, Store, ArrowRight, X, RefreshCw, Plus,
+  TrendingUp, Lock, Store, ArrowRight, X, RefreshCw, Plus,
   Sparkles, Users, Menu, DollarSign, Activity, Layers, Package, Truck,
   ChevronRight, PanelLeftClose, PanelLeftOpen, MessageSquare, Handshake,
-  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, type LucideIcon
+  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, Download, type LucideIcon
 } from 'lucide-react'
 import {
-  safetyMeta, demandLevel, createImportedProduct, importSources, type SafetyBadge
+  safetyMeta, demandLevel, type SafetyBadge
 } from '../data/products'
 import {
   apiService, applyRule, ruleLabel,
@@ -33,6 +33,10 @@ import RepackRoutingPanel from '../components/RepackRoutingPanel'
 import { useDashboardMetrics, type DashboardState } from '../data/dashboardMetrics'
 import ReviewsSection from '../components/ReviewsSection'
 import SettingsPage from './SettingsPage'
+import SuppliersPage from './SuppliersPage'
+import ExtensionPage from './ExtensionPage'
+import SupplierSearch from '../components/SupplierSearch'
+import ImportByUrl from '../components/ImportByUrl'
 import UltraPremiumHero from '../components/UltraPremiumHero'
 import { usePlan } from '../data/planContext'
 import DisputeCenter, { type DisputeTicket } from '../components/DisputeCenter'
@@ -69,6 +73,7 @@ const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
       { id: 'brands', label: 'Brands', icon: Tag },
       { id: 'mapping', label: 'Sourcing', icon: Layers },
       { id: 'stores', label: 'Stores', icon: Store },
+      { id: 'suppliers', label: 'Suppliers', icon: Handshake },
     ],
   },
   {
@@ -86,6 +91,7 @@ const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
       { id: 'orders', label: 'Orders', icon: Truck },
       { id: 'services', label: 'Services', icon: Warehouse },
       { id: 'apps', label: 'Apps', icon: Plug },
+      { id: 'extension', label: 'Download Extension', icon: Download },
       { id: 'settings', label: 'Settings', icon: Cog },
       { id: 'myhub', label: 'My SafeDropship', icon: Shield },
       { id: 'admin', label: 'Admin Panel', icon: Shield },
@@ -317,6 +323,8 @@ export default function Dashboard() {
               {active === 'brands' && <BrandsView notify={notify} />}
               {active === 'mapping' && <MappingEngine notify={notify} />}
               {active === 'stores' && <StoresView notify={notify} />}
+              {active === 'suppliers' && <SuppliersPage notify={notify} />}
+              {active === 'extension' && <ExtensionPage notify={notify} onImported={id => navigate(`/dashboard/product/${id}`)} />}
               {(active === 'community' || active === 'agents' || active === 'mentors' || active === 'elites') && (
                 <CommunityView kind={active as 'community' | 'agents' | 'mentors' | 'elites'} notify={notify} />
               )}
@@ -542,11 +550,9 @@ function MySafeDropship({ notify }: { notify: (m: string) => void }) {
 /* 2. Importer & Optimizer */
 function Importer({ notify }: { notify: (m: string) => void }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { plan, requestUpgrade } = usePlan()
   const { products } = useStore()
-  const [url, setUrl] = useState('')
-  const [source, setSource] = useState('1688')
-  const [importing, setImporting] = useState(false)
   const [sanitizer, setSanitizer] = useState(true)
   const [filter, setFilter] = useState<'all' | SafetyBadge>('all')
   const [query, setQuery] = useState('')
@@ -556,20 +562,15 @@ function Importer({ notify }: { notify: (m: string) => void }) {
   })
   useEffect(() => { try { window.localStorage.setItem('safedropship.moqMode.importer', moqMode) } catch { /* ignore */ } }, [moqMode])
 
-  const runImport = () => {
-    if (!url.trim()) { notify('Paste a product URL first'); return }
+  /** The Chrome extension opens this page with ?importUrl=… pre-filled. */
+  const incomingUrl = searchParams.get('importUrl') ?? ''
+
+  const canImport = () => {
     if (plan.maxProducts !== null && products.length >= plan.maxProducts) {
       requestUpgrade(`The ${plan.name} plan allows ${plan.maxProducts.toLocaleString()} products. Upgrade to import more listings.`)
-      return
+      return false
     }
-    setImporting(true)
-    setTimeout(() => {
-      const next = createImportedProduct(source, sanitizer ? 'safe' : 'prep')
-      apiService.products.create(next)
-      setImporting(false)
-      setUrl('')
-      notify(sanitizer ? 'Imported · 4 restricted terms sanitized' : 'Imported · review packaging safety')
-    }, 800)
+    return true
   }
 
   const autoSwap = (id: string) => {
@@ -581,30 +582,19 @@ function Importer({ notify }: { notify: (m: string) => void }) {
 
   return (
     <div className="space-y-5">
-      <SectionHead title="Product Discovery & Supplier Optimizer" sub="Every product opens a native SafeDropship intelligence page — no AliExpress, Alibaba or 1688 redirects." />
+      <SectionHead title="Product Discovery & Supplier Optimizer" sub="Search AliExpress, 1688, CJ Dropshipping, Alibaba and DSers through the server-side sourcing API — open any result for images, variants, profit maths and a 1-click import to My Products." />
       <ShipFromToBar compact />
 
-      <div className="glass-card rounded-xl p-4">
-        <div className="flex flex-col lg:flex-row gap-3">
-          <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder">
-            <Globe className="w-4 h-4 text-maroon-500" />
-            <select value={source} onChange={e => setSource(e.target.value)} className="bg-transparent text-sm outline-none">
-              {importSources.map(s => <option key={s} className="bg-navy-900">{s}</option>)}
-            </select>
-          </div>
-          <div className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-lg bg-navy-900/70 border border-glassborder">
-            <Link2 className="w-4 h-4 text-slate-400" />
-            <input value={url} onChange={e => setUrl(e.target.value)} placeholder="Paste product URL (1688, Taobao, Gmarket, Qoo10, Rakuten…)" className="flex-1 bg-transparent text-sm outline-none placeholder-slate-500" />
-          </div>
-          <button onClick={runImport} disabled={importing} className="maroon-btn text-white text-sm font-semibold px-5 py-2.5 rounded-lg disabled:opacity-60">
-            {importing ? 'Importing…' : '1-Click Import'}
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-4 mt-3 text-xs text-slate-400">
-          <span className="flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-400" /> Chrome Extension synced · v2.4</span>
-          <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-emerald-400" /> Packaging safety scan enabled</span>
-        </div>
-      </div>
+      <ImportByUrl
+        key={incomingUrl}
+        notify={notify}
+        initialUrl={incomingUrl}
+        autoRun={Boolean(incomingUrl)}
+        guard={canImport}
+        onImported={id => navigate(`/dashboard/product/${id}`)}
+      />
+
+      <SupplierSearch notify={notify} guard={canImport} onImported={id => navigate(`/dashboard/product/${id}`)} />
 
       <div className="glass-card rounded-xl p-4 flex flex-wrap items-center gap-3">
         <Sparkles className="w-4 h-4 text-maroon-500" />
@@ -1035,10 +1025,7 @@ function SendIcon() {
 
 /* 6. FBA Center */
 function FbaCenter({ notify }: { notify: (m: string) => void }) {
-  const [shipments, setShipments] = useState<FbaShipment[]>([
-    { id: 'FBA-7781', factory: 'Shenzhen VoltTech Factory', warehouse: 'FBA US-East (PHL7)', units: 1200, fnsku: 'X0048KQ2P1', status: 'Labels Generated' },
-    { id: 'FBA-7782', factory: 'CJ Direct · Yiwu Hub', warehouse: 'FBA UK (BHX4)', units: 600, fnsku: 'X0048KQ3R9', status: 'In Transit' },
-  ])
+  const [shipments, setShipments] = useState<FbaShipment[]>([])
   const [factory, setFactory] = useState('Shenzhen VoltTech Factory')
   const [warehouse, setWarehouse] = useState('FBA US-East (PHL7)')
   const [units, setUnits] = useState('1000')
@@ -1046,7 +1033,7 @@ function FbaCenter({ notify }: { notify: (m: string) => void }) {
 
   const generate = () => {
     const fnsku = `X${Math.random().toString(36).slice(2, 10).toUpperCase()}`
-    setShipments(s => [{ id: `FBA-${7783 + s.length - 2}`, factory, warehouse, units: Number(units) || 0, fnsku, status: 'Labels Generated' }, ...s])
+    setShipments(s => [{ id: `FBA-${7781 + s.length}`, factory, warehouse, units: Number(units) || 0, fnsku, status: 'Labels Generated' }, ...s])
     notify(`FNSKU ${fnsku} labels generated`)
   }
 
@@ -1112,6 +1099,11 @@ function FbaCenter({ notify }: { notify: (m: string) => void }) {
         <table className="w-full text-sm min-w-[720px]">
           <thead><tr className="text-left text-slate-400 bg-navy-900/40"><th className="p-4">Shipment</th><th className="p-4">Factory</th><th className="p-4">Warehouse</th><th className="p-4">Units</th><th className="p-4">FNSKU</th><th className="p-4">Status</th></tr></thead>
           <tbody>
+            {shipments.length === 0 && (
+              <tr className="border-t border-glassborder">
+                <td colSpan={6} className="p-6 text-center text-xs text-slate-500">No FBA shipments yet — generate labels above to start one.</td>
+              </tr>
+            )}
             {shipments.map(s => (
               <tr key={s.id} className="border-t border-glassborder">
                 <td className="p-4 font-semibold">{s.id}</td><td className="p-4 text-xs">{s.factory}</td><td className="p-4 text-xs">{s.warehouse}</td>

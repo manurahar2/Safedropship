@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react'
 import { TrendingUp, Package, DollarSign, Store, AlertTriangle } from 'lucide-react'
 import { HORIZONS, buildAnalytics, money, num, usdCompact, type HorizonKey } from '../data/analytics'
 import type { Product } from '../data/products'
+import { useStore } from '../data/useStore'
 
 export default function ProductRevenue({ product }: { product: Product }) {
+  const { orders } = useStore()
   const [horizon, setHorizon] = useState<HorizonKey>('1m')
   const days = HORIZONS.find(item => item.key === horizon)?.days ?? 30
-  const analytics = useMemo(() => buildAnalytics([product], days), [product, days])
+  const analytics = useMemo(() => buildAnalytics([product], days, orders), [product, days, orders])
   const row = analytics.rows[0]
   const peak = Math.max(...analytics.series.map(point => point.revenue), 1)
 

@@ -31,6 +31,11 @@ service cloud.firestore {
       match /orders/{orderId} {
         allow read, write: if signedIn() && request.auth.uid == uid;
       }
+
+      // Connected stores, apps and suppliers (incl. supplier API credentials).
+      match /connections/{connectionId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // Reviews: the document id is the customer's uid, so one review per account.

@@ -104,7 +104,7 @@ export default function CatalogGrid({ items, onOpen, activeCategory, onClearCate
                   <div className="mt-2 flex items-end justify-between">
                     <div>
                       <div className="text-sm font-extrabold text-white">${product.price.toFixed(2)}</div>
-                      <div className="text-[10px] text-slate-500">{product.units} sold · 30d</div>
+                      <div className="text-[10px] text-slate-500">★ {product.rating.toFixed(1)} · verified supplier</div>
                     </div>
                     <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-300 group-hover:text-white">
                       View <ArrowRight className="w-3 h-3" />

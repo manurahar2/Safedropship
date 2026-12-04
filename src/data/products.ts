@@ -16,7 +16,7 @@ export type GalleryShot = {
   pos: string
 }
 
-export type OriginHub = '1688' | 'Taobao' | 'Tmall' | 'Gmarket' | 'Coupang' | 'Qoo10' | 'Rakuten' | 'IndiaMART' | 'AliExpress' | 'Alibaba' | 'CJ Dropshipping' | 'Direct Factory'
+export type OriginHub = '1688' | 'Taobao' | 'Tmall' | 'Gmarket' | 'Coupang' | 'Qoo10' | 'Rakuten' | 'IndiaMART' | 'AliExpress' | 'Alibaba' | 'CJ Dropshipping' | 'DSers' | 'Direct Factory'
 export type SourceLang = 'zh' | 'ko' | 'ja' | 'en'
 export type CurrencyCode = 'USD' | 'GBP' | 'EUR' | 'INR'
 
@@ -720,6 +720,82 @@ export function demandLevel(score: number) {
   if (score >= 70) return { label: 'High Demand', short: 'High', cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/40', bar: 'from-emerald-600 to-emerald-400' }
   if (score >= 50) return { label: 'Steady', short: 'Steady', cls: 'text-amber-400 bg-amber-500/10 border-amber-500/40', bar: 'from-amber-500 to-amber-300' }
   return { label: 'Low / Saturated', short: 'Saturated', cls: 'text-red-400 bg-red-500/10 border-red-500/40', bar: 'from-red-600 to-red-400' }
+}
+
+/**
+ * Builds a workspace product from a sourcing row — a live supplier search result
+ * or an Import-by-URL result. Unlike the demo catalogue these start with no
+ * marketplace history, so demand, region and trend figures stay at zero until
+ * the listing is live and syncing.
+ */
+export function productFromSourced(input: {
+  title: string
+  supplierLabel: string
+  hub?: string
+  cost: number
+  shipping?: number
+  image?: string
+  images?: string[]
+  variants?: { label: string; price?: number }[]
+  url?: string
+  category?: string
+}): Product {
+  const hub = (input.hub ?? 'AliExpress') as OriginHub
+  const sourceKey = importSources.includes(hub) ? hub : 'AliExpress'
+  const base = createImportedProduct(sourceKey, 'prep')
+  const cost = Math.max(0.01, Math.round((input.cost || base.cost) * 100) / 100)
+  const shipping = input.shipping && input.shipping > 0 ? Math.round(input.shipping * 100) / 100 : base.shipping
+  const price = Math.max(0.99, Math.round((cost * 3 + shipping + 3) * 100) / 100)
+  const images = (input.images?.length ? input.images : input.image ? [input.image] : []).filter(Boolean)
+  const palette = ['#1E3A8A', '#800020', '#0F766E', '#B45309', '#4C1D95']
+  const variants = input.variants?.length
+    ? input.variants.slice(0, 12).map((variant, index) => ({
+        id: `v${index + 1}`,
+        label: variant.label || `Variant ${index + 1}`,
+        hex: palette[index % palette.length],
+        stock: 0,
+        costDelta: variant.price ? Math.max(0, Math.round((variant.price - cost) * 100) / 100) : 0,
+      }))
+    : base.variants.map(variant => ({ ...variant, stock: 0 }))
+
+  return {
+    ...base,
+    id: `src-${Date.now().toString(36)}`,
+    name: input.title.trim().slice(0, 120) || base.name,
+    sku: `SRC-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+    category: input.category?.trim() || `${hub} import`,
+    supplier: input.supplierLabel,
+    cost,
+    price,
+    shipping,
+    stock: 0,
+    image: images[0],
+    gallery: images.map((src, index) => ({
+      src,
+      label: index === 0 ? 'Supplier photo · main' : `Supplier photo · ${index + 1}`,
+      zoom: 1,
+      pos: '50% 50%',
+    })),
+    variants,
+    channels: [{ marketplace: 'Amazon US', currency: 'USD', price, units: 0 }],
+    listedAt: new Date().toISOString().slice(0, 10),
+    specs: [
+      ['Source link', input.url || 'Imported from supplier search'],
+      ...base.specs,
+    ],
+    demand: {
+      score: 0,
+      velocity: 'No marketplace history yet',
+      trend: '—',
+      saturation: 'Unknown until listed',
+      note: 'Imported listing — demand scores appear once this SKU is live and syncing real orders.',
+    },
+    market: { avg: price, high: price, low: price, bestOn: 'Not listed yet' },
+    regions: [],
+    demandTrend: Array.from({ length: 30 }, () => 0),
+    priceTrend: Array.from({ length: 30 }, () => price),
+    audit: ['Imported listing — packaging audit pending'],
+  }
 }
 
 export function netProfit(price: number, cost: number, shipping: number, prep: boolean) {

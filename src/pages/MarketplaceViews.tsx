@@ -113,7 +113,10 @@ export function BrandsView({ notify }: { notify: (m: string) => void }) {
 }
 
 export function StoresView({ notify }: { notify: (m: string) => void }) {
-  const { stores } = useStore()
+  const { stores, orders } = useStore()
+  const [since] = useState(() => Date.now() - 30 * 86_400_000)
+  const ordersFor = (name: string) =>
+    orders.filter(order => order.store === name && (!order.createdAt || new Date(order.createdAt).getTime() >= since)).length
   return (
     <div>
       {head('Stores & Channels', 'Connected marketplaces sync stock, price and tracking every 15 minutes through the SafeDropship cloud.')}
@@ -130,7 +133,7 @@ export function StoresView({ notify }: { notify: (m: string) => void }) {
               </span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
-              <div><div className="text-slate-500 text-[10px]">Orders · 30d</div><div className="font-bold">{store.orders30d.toLocaleString()}</div></div>
+              <div><div className="text-slate-500 text-[10px]">Orders · 30d</div><div className="font-bold">{ordersFor(store.name).toLocaleString()}</div></div>
               <div><div className="text-slate-500 text-[10px]">Policy shield</div><div className="font-bold text-emerald-400">Active</div></div>
             </div>
             <button

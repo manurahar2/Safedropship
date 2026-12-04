@@ -7,7 +7,7 @@
  */
 
 import { initializeApp } from 'firebase/app'
-import { getAuth } from 'firebase/auth'
+import { browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth'
 import { collection, doc, getDoc, getFirestore, setDoc } from 'firebase/firestore'
 
 export const firebaseConfig = {
@@ -24,11 +24,21 @@ export const firebaseApp = initializeApp(firebaseConfig)
 export const auth = getAuth(firebaseApp)
 export const db = getFirestore(firebaseApp)
 
+/**
+ * Keep the session in localStorage so closing the tab, refreshing, or reopening
+ * the browser signs the user straight back in instead of showing the login modal.
+ * Identity Toolkit restores the session before `auth.authStateReady()` resolves.
+ */
+void setPersistence(auth, browserLocalPersistence).catch(() => {
+  /* private-mode browsers can refuse persistent storage; the session still works for the tab */
+})
+
 export const USERS_COLLECTION = 'users'
 export const REVIEWS_COLLECTION = 'reviews'
 export const DISPUTES_COLLECTION = 'dispute_tickets'
 export const PRODUCTS_SUBCOLLECTION = 'products'
 export const ORDERS_SUBCOLLECTION = 'orders'
+export const CONNECTIONS_SUBCOLLECTION = 'connections'
 
 /**
  * Everything the workspace keeps per account lives on one profile document,
@@ -112,6 +122,15 @@ export function productsRef(uid: string) {
 /** Subcollection holding one document per order in the workspace. */
 export function ordersRef(uid: string) {
   return collection(db, USERS_COLLECTION, uid, ORDERS_SUBCOLLECTION)
+}
+
+/** One document per connected store, app or supplier: `users/{uid}/connections/{appId}`. */
+export function connectionsRef(uid: string) {
+  return collection(db, USERS_COLLECTION, uid, CONNECTIONS_SUBCOLLECTION)
+}
+
+export function reviewRef() {
+  return collection(db, REVIEWS_COLLECTION)
 }
 
 export function reviewsRef() {

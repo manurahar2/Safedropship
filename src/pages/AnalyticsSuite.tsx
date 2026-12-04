@@ -33,7 +33,7 @@ function Head({ title, sub, right }: { title: string; sub: string; right?: React
 }
 
 export default function AnalyticsSuite({ notify }: { notify: (message: string) => void }) {
-  const { products, stores } = useStore()
+  const { products, stores, orders } = useStore()
   const [horizon, setHorizon] = useState<HorizonKey>('1m')
   const [customStart, setCustomStart] = useState('2026-09-01')
   const [customEnd, setCustomEnd] = useState('2026-12-03')
@@ -48,7 +48,7 @@ export default function AnalyticsSuite({ notify }: { notify: (message: string) =
   }, [customStart, customEnd])
 
   const days = horizon === 'custom' ? customDays : HORIZONS.find(item => item.key === horizon)?.days ?? 30
-  const analytics = useMemo(() => buildAnalytics(products, days), [products, days])
+  const analytics = useMemo(() => buildAnalytics(products, days, orders), [products, days, orders])
   const rangeLabel = horizon === 'custom' ? `${shortDate(customStart)} → ${shortDate(customEnd)}` : horizonLabel(horizon)
   const connectedStores = stores.filter(store => store.connected).map(store => store.name)
 
@@ -79,7 +79,7 @@ export default function AnalyticsSuite({ notify }: { notify: (message: string) =
     <div className="space-y-5">
       <Head
         title="Revenue & Profit Analytics"
-        sub="Every horizon from a single day to twenty years: gross revenue, true net profit after supplier, shipping, prep and marketplace fees, units sold and the full product-by-product marketplace matrix."
+        sub="Every horizon from a single day to twenty years: gross revenue, true net profit after supplier, shipping, prep and marketplace fees, units sold and the full product-by-product marketplace matrix — computed from your own orders, starting at $0.00."
         right={
           <div className="flex flex-wrap gap-2">
             <button onClick={exportCsv} className="px-3 py-2 rounded-lg border border-glassborder text-xs font-semibold hover:bg-white/5 transition flex items-center gap-1.5">
@@ -168,6 +168,18 @@ export default function AnalyticsSuite({ notify }: { notify: (message: string) =
         })}
       </div>
 
+      {analytics.orderCount === 0 && (
+        <div className="glass-card rounded-xl p-4 flex items-start gap-3 border border-glassborder">
+          <Package className="w-4 h-4 text-slate-500 mt-0.5 shrink-0" />
+          <div>
+            <div className="text-sm font-semibold">No orders yet</div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              Revenue, profit and units stay at zero until a real order exists. Connect a store in Apps &amp; Integrations (or wait for your Amazon SP-API sync) and this report fills in from your own data.
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-3 gap-4 items-start">
         {/* Chart */}
         <div className="lg:col-span-2 glass-card rounded-xl p-5">
@@ -182,7 +194,7 @@ export default function AnalyticsSuite({ notify }: { notify: (message: string) =
           <div className="mt-3 flex flex-wrap items-center gap-4 text-[10px] text-slate-500">
             <span className="flex items-center gap-1.5"><Store className="w-3 h-3" /> {connectedStores.length} connected stores</span>
             <span className="flex items-center gap-1.5"><Globe className="w-3 h-3" /> FX-normalised to USD</span>
-            <span className="flex items-center gap-1.5"><Sparkles className="w-3 h-3 text-maroon-500" /> Growth modelled from live demand scores</span>
+            <span className="flex items-center gap-1.5"><Sparkles className="w-3 h-3 text-maroon-500" /> Built only from your stored orders</span>
           </div>
         </div>
 

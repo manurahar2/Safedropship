@@ -10,6 +10,7 @@ import OfferRibbon from '../components/OfferRibbon'
 import PricingView, { type PlanId } from '../components/PricingView'
 import SupplierPortal, { type SupplierProduct } from '../components/SupplierPortal'
 import FindProducts from '../components/FindProducts'
+import { useStore } from '../data/useStore'
 
 const dropshipperNav = [
   { id:'dashboard', label:'Dashboard', icon: LayoutDashboard },
@@ -97,15 +98,18 @@ const supplierChannels: Channel[] = [
   ]},
 ]
 
-const alerts = [
-  { id:1, title:'Low stock on 3 products', desc:'Amazon US · 2 min ago', type:'warn' },
-  { id:2, title:'Order #DS-1042 synced to CJ', desc:'Auto-order completed · 8 min ago', type:'ok' },
-  { id:3, title:'Price updated on 12 listings', desc:'Shopify Store · 15 min ago', type:'info' },
-  { id:4, title:'Tracking added for 5 orders', desc:'eBay UK · 32 min ago', type:'ok' },
-]
+/** Alerts are derived from the account's real orders — nothing is seeded. */
+function liveAlerts(orders: { id: string; store: string; stage: number }[]) {
+  return orders
+    .filter(order => order.stage === 0)
+    .slice(0, 4)
+    .map(order => ({ id: order.id, title: `Order ${order.id} awaiting supplier confirmation`, desc: order.store }))
+}
 
 export default function Workspace({ initialView }: { initialView?: string }) {
   const navigate = useNavigate()
+  const { orders } = useStore()
+  const alerts = liveAlerts(orders)
   const [role, setRole] = useState<'dropshipper' | 'supplier'>(() => (localStorage.getItem('dropsync_role') as any) || 'dropshipper')
   const [active, setActive] = useState(initialView || 'dashboard')
   const [store, setStore] = useState('All Stores')
@@ -233,7 +237,9 @@ export default function Workspace({ initialView }: { initialView?: string }) {
             {alertsOpen && (
               <div className="absolute top-full mt-2 right-0 w-80 bg-navy-800 border border-glassborder rounded-xl shadow-2xl z-50 overflow-hidden">
                 <div className="px-4 py-3 border-b border-glassborder text-sm font-semibold">Live Alerts</div>
-                {alerts.map(a => (
+                {alerts.length === 0 ? (
+                  <div className="px-4 py-3 text-xs text-slate-400">No alerts yet — they appear as your real orders move through the pipeline.</div>
+                ) : alerts.map(a => (
                   <div key={a.id} className="px-4 py-3 border-b border-glassborder/50 hover:bg-white/5 transition">
                     <div className="text-sm font-medium">{a.title}</div>
                     <div className="text-xs text-slate-400 mt-0.5">{a.desc}</div>
@@ -351,6 +357,7 @@ export default function Workspace({ initialView }: { initialView?: string }) {
 }
 
 function DashboardView({ connectedCount, isPro, onUpgrade }: { connectedCount: number; isPro: boolean; onUpgrade: (f: string) => void }) {
+  const { orders } = useStore()
   const [toggles, setToggles] = useState({
     stock: true, autoOrder: true, tracking: true, failover: true,
   })
@@ -359,11 +366,24 @@ function DashboardView({ connectedCount, isPro, onUpgrade }: { connectedCount: n
     setToggles(t => ({...t, [k]: !t[k]}))
   }
 
+  const [nowMs] = useState(() => Date.now())
+  const totalSales = orders.reduce((sum, order) => sum + (Number.isFinite(order.total) ? order.total : 0), 0)
+  const todayKey = new Date(nowMs).toDateString()
+  const todayOrders = orders.filter(order => order.createdAt && new Date(order.createdAt).toDateString() === todayKey).length
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(nowMs - (6 - index) * 86_400_000)
+    const total = orders
+      .filter(order => order.createdAt && new Date(order.createdAt).toDateString() === day.toDateString())
+      .reduce((sum, order) => sum + (Number.isFinite(order.total) ? order.total : 0), 0)
+    return { label: day.toLocaleDateString('en-US', { weekday: 'short' }), total }
+  })
+  const peak = Math.max(1, ...week.map(day => day.total))
+
   const kpis = [
-    { label:'Total Sales', value:'$48,291.40', delta:'+12.4% vs last week', color:'text-emerald-400' },
-    { label:'Active Connected Stores', value: String(5 + connectedCount), delta:'+2 this month', color:'text-emerald-400' },
-    { label:'Pending Imports', value:'23', delta:'-5 since yesterday', color:'text-amber-400' },
-    { label:"Today's Orders", value:'142', delta:'+18 vs yesterday', color:'text-emerald-400' },
+    { label:'Total Sales', value:`$${totalSales.toFixed(2)}`, delta: orders.length === 0 ? 'No orders yet — starts at $0.00' : `${orders.length} order(s) recorded`, color:'text-emerald-400' },
+    { label:'Active Connected Stores', value: String(connectedCount), delta: connectedCount === 0 ? 'Connect a store to start syncing' : `${connectedCount} live connection(s)`, color:'text-emerald-400' },
+    { label:'Orders in Workspace', value: String(orders.length), delta: orders.length === 0 ? 'Waiting for your first real order' : 'Synced from connected stores', color:'text-slate-400' },
+    { label:"Today's Orders", value: String(todayOrders), delta: todayOrders === 0 ? 'Nothing today yet' : `${todayOrders} order(s) today`, color:'text-emerald-400' },
   ]
 
   const autopilot = [
@@ -392,16 +412,17 @@ function DashboardView({ connectedCount, isPro, onUpgrade }: { connectedCount: n
       <div className="glass-card rounded-xl p-5">
         <div className="flex items-center justify-between mb-4">
           <div className="font-semibold">Sales Overview (7 days)</div>
-          <div className="text-xs text-emerald-400">+24.1%</div>
+          <div className="text-xs text-slate-400">{totalSales === 0 ? 'No sales yet' : `$${totalSales.toFixed(2)}`}</div>
         </div>
         <div className="flex items-end gap-2 h-40">
-          {[30,45,38,60,52,78,90].map((h,i)=>(
-            <div key={i} className="flex-1 flex flex-col items-center gap-1">
-              <div className="w-full rounded-t-lg bg-gradient-to-t from-maroon-700 to-maroon-500 transition-all" style={{height:`${h}%`}} />
-              <span className="text-[10px] text-slate-500">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]}</span>
+          {week.map(day => (
+            <div key={day.label} className="flex-1 flex flex-col items-center gap-1">
+              <div className="w-full rounded-t-lg bg-gradient-to-t from-maroon-700 to-maroon-500 transition-all" style={{height:`${day.total > 0 ? Math.max(8, Math.round((day.total / peak) * 100)) : 2}%`}} title={`${day.label} · $${day.total.toFixed(2)}`} />
+              <span className="text-[10px] text-slate-500">{day.label}</span>
             </div>
           ))}
         </div>
+        {totalSales === 0 && <p className="text-[11px] text-slate-500 mt-2 text-center">Flat until your first real order lands — no sample data is shown.</p>}
       </div>
 
       <div className="glass-card rounded-xl p-5">
