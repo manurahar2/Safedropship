@@ -1,4 +1,5 @@
 import { getValidSession } from './authService'
+import { apiFetch, readApiError } from './apiClient'
 import { connectionsRef, fetchUserField, patchUserProfile } from './firebase'
 import { deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore'
 
@@ -309,15 +310,24 @@ export async function disconnectApp(appId: AppId): Promise<AppConnection[]> {
 }
 
 /**
- * One-click Amazon connection. The browser is handed to `/api/amazon/connect`,
- * which redirects to Seller Central's consent screen; the deployment's Amazon app
- * id is never part of the app bundle and the seller authorises us in one tap.
+ * One-click Amazon connection. The app asks the authenticated server route for a
+ * consent URL, then hands the browser to Seller Central. No token, app id or seller
+ * id exists in the client: the route signs the verified uid into the OAuth state.
  */
-export async function connectAmazonStore(appId: AppId = 'amazon-us'): Promise<void> {
+export async function connectAmazonStore(): Promise<void> {
   const session = await getValidSession()
   if (!session) throw new Error('Log in first — the Amazon connection is tied to your account.')
-  const url = `/api/amazon/connect?uid=${encodeURIComponent(session.user.id)}&origin=${encodeURIComponent(window.location.origin)}&store=${encodeURIComponent(appId)}`
-  window.location.assign(url)
+  const response = await apiFetch('/api/amazon/connect', {
+    method: 'POST',
+    body: JSON.stringify({ origin: window.location.origin }),
+  })
+  if (!response.ok) {
+    const failure = await readApiError(response)
+    throw new Error(failure.message)
+  }
+  const payload = (await response.json()) as { url?: string }
+  if (!payload.url) throw new Error('Amazon connection is not available on this deployment yet.')
+  window.location.assign(payload.url)
 }
 
 /** Store names for the connected marketplace apps, used to scope live metrics. */

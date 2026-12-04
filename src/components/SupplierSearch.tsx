@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, ExternalLink, Loader2, Search, Sparkles, X } from 'lucide-react'
 import {
   SOURCING_TABS, catalogMatches, searchSourcing, saveSourcedProduct,
@@ -23,10 +23,10 @@ const guessSellingPrice = (item: SourcedProduct) =>
  * platform credentials. The customer never enters a key: the verified catalogue
  * fills any supplier whose live feed is quiet, so the grid is never empty.
  */
-export default function SupplierSearch({ notify, onImported, guard }: { notify: (message: string) => void; onImported?: (productId: string) => void; guard?: () => boolean }) {
+export default function SupplierSearch({ notify, onImported, guard, initialQuery = '' }: { notify: (message: string) => void; onImported?: (productId: string) => void; guard?: () => boolean; initialQuery?: string }) {
   const [tab, setTab] = useState<SourcingSupplierId>('all')
-  const [query, setQuery] = useState('')
-  const [activeQuery, setActiveQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
+  const [activeQuery, setActiveQuery] = useState(initialQuery.trim().length >= 2 ? initialQuery.trim() : '')
   const [response, setResponse] = useState<{ key: string; results: SourcedProduct[]; suppliers: SupplierStatus[]; loading: boolean }>({
     key: '', results: [], suppliers: [], loading: false,
   })
@@ -62,6 +62,14 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
     setTab(next)
     void runSearch(next, activeQuery)
   }
+
+  // A dashboard search arrives with the keyword already chosen; run it once.
+  useEffect(() => {
+    if (initialQuery.trim().length < 2) return
+    const timer = window.setTimeout(() => { void runSearch('all', initialQuery.trim()) }, 0)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery])
 
   const importProduct = (item: SourcedProduct) => {
     if (guard && !guard()) return
@@ -150,6 +158,9 @@ export default function SupplierSearch({ notify, onImported, guard }: { notify: 
                 </span>
                 {imported.includes(item.id) && (
                   <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-500 text-[9px] font-bold text-navy-950">IMPORTED</span>
+                )}
+                {results[0]?.id === item.id && results.length > 1 && !imported.includes(item.id) && (
+                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-yellow-400 text-[9px] font-extrabold text-yellow-950">LOWEST PRICE</span>
                 )}
               </div>
               <div className="p-3.5 flex flex-col flex-1">

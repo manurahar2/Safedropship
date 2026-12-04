@@ -9,6 +9,7 @@
  */
 
 import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
+import { requireUser } from './_auth'
 import {
   SUPPLIERS, searchSupplier,
   type SupplierId, type SupplierStatus, type SourcedProduct,
@@ -27,6 +28,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     send(res, 405, { ok: false, error: 'Use POST or GET.' })
     return
   }
+  if (!(await requireUser(req, res))) return
 
   const body = req.method === 'GET' ? ({} as Body) : (readBody<Body>(req) ?? {})
   const queryParam = typeof req.query?.q === 'string' ? req.query.q : undefined
@@ -58,10 +60,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   const statuses: SupplierStatus[] = outcomes.map(outcome => outcome.status)
 
+  // Mandatory rule: total landed cost (item + shipping) ascending, every supplier
+  // mixed together, so the absolute cheapest product is always first.
+  const landed = (item: SourcedProduct) => Math.round((item.price + item.shipping) * 100) / 100
+  results.sort((a, b) => landed(a) - landed(b))
+
   send(res, 200, {
     ok: true,
     query,
-    results,
+    results: results.map(item => ({ ...item, priceTotal: landed(item) })),
     suppliers: statuses,
     liveSuppliers: statuses.filter(status => status.mode === 'live' && status.results > 0).length,
   })

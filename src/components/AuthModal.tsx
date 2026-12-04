@@ -5,6 +5,7 @@ import {
   Shield, ShieldCheck, Sparkles, Warehouse, X,
 } from 'lucide-react'
 import { apiService, type Role } from '../data/apiService'
+import PhoneSignIn from './PhoneSignIn'
 import {
   OAUTH_PROVIDERS, requestPasswordReset, signInWithOAuth, signInWithPassword,
   signUpWithPassword, type OAuthProvider,
@@ -311,6 +312,17 @@ export default function AuthModal({
               <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-widest text-slate-500">
                 <span className="h-px flex-1 bg-glassborder" /> or continue with email <span className="h-px flex-1 bg-glassborder" />
               </div>
+              <PhoneSignIn
+                onSignedIn={session => {
+                  const meta = session.user.user_metadata
+                  apiService.auth.signIn({
+                    name: meta?.name ?? session.user.email?.split('@')[0] ?? 'Seller',
+                    email: session.user.email ?? '',
+                    role: 'seller',
+                  })
+                  finish('seller')
+                }}
+              />
             </>
           )}
 

@@ -38,7 +38,7 @@ export default function SuppliersPage({ notify }: { notify: (message: string) =>
   const connect = async () => {
     setBusy('amazon')
     try {
-      await connectAmazonStore('amazon-us')
+      await connectAmazonStore()
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not start the Amazon connection')
       setBusy('')

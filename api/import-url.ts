@@ -10,6 +10,7 @@
  */
 
 import { send, readBody, parseHttpUrl, fetchWithTimeout, type ApiRequest, type ApiResponse } from './_http'
+import { requireUser } from './_auth'
 
 type Body = { url?: string }
 
@@ -158,6 +159,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     send(res, 405, { ok: false, error: 'Use POST.' })
     return
   }
+  if (!(await requireUser(req, res))) return
 
   const body = readBody<Body>(req) ?? {}
   const url = parseHttpUrl(body.url)

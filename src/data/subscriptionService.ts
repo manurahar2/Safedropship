@@ -9,8 +9,9 @@
  * and labelled as such instead of pretending money moved.
  */
 
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { doc, getDoc } from 'firebase/firestore'
 import { getValidSession } from './authService'
+import { apiFetch, readApiError } from './apiClient'
 import { db, USERS_COLLECTION } from './firebase'
 import { savePlan, type PlanId } from './planService'
 
@@ -178,6 +179,8 @@ export async function activateSubscription(input: {
   plan: SubscriptionPlanId
   provider: PaymentProvider
   email?: string
+  grant?: string
+  sessionId?: string
 }): Promise<Subscription> {
   const session = await getValidSession()
   if (!session) throw new Error('Log in before choosing a plan.')
@@ -191,19 +194,25 @@ export async function activateSubscription(input: {
     email: input.email ?? session.user.email,
   }
 
-  writeLocal(session.user.id, subscription)
-  try {
-    await setDoc(subscriptionRef(session.user.id), { ...subscription }, { merge: true })
-  } catch {
-    /* the mirror still unlocks the workspace; the next load retries the cloud write */
+  // The server owns the subscription document; a browser cannot grant itself a
+  // paid plan, and Firestore rules reject any client write to it. Only mirror the
+  // plan locally once the server has accepted it.
+  const response = await apiFetch('/api/subscription/activate', {
+    method: 'POST',
+    body: JSON.stringify({ plan: plan.id, provider: input.provider, grant: input.grant, sessionId: input.sessionId }),
+  })
+  if (!response.ok) {
+    const failure = await readApiError(response)
+    throw new Error(failure.message)
   }
+  writeLocal(session.user.id, subscription)
   await savePlan(plan.workspacePlan).catch(() => 'local')
   return subscription
 }
 
 export type CheckoutResult =
   | { ok: true; mode: 'live'; url: string }
-  | { ok: true; mode: 'sandbox' }
+  | { ok: true; mode: 'sandbox'; grant: string }
   | { ok: false; error: string }
 
 /** Asks the server for a hosted checkout session. `sandbox` means no processor keys yet. */
@@ -212,9 +221,8 @@ export async function startCheckout(
   provider: Exclude<PaymentProvider, 'sandbox'>,
 ): Promise<CheckoutResult> {
   try {
-    const response = await fetch('/api/checkout', {
+    const response = await apiFetch('/api/checkout', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ plan, provider }),
     })
     const payload = (await response.json().catch(() => null)) as
@@ -224,7 +232,7 @@ export async function startCheckout(
       return { ok: false, error: payload?.error || `Checkout answered ${response.status}.` }
     }
     if (payload.url) return { ok: true, mode: 'live', url: payload.url }
-    return { ok: true, mode: 'sandbox' }
+    return { ok: true, mode: 'sandbox', grant: String((payload as { grant?: string }).grant ?? '') }
   } catch {
     return { ok: false, error: 'Checkout is unreachable right now. Start the free trial and add a payment method later.' }
   }

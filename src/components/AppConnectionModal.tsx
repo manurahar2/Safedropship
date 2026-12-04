@@ -32,7 +32,7 @@ export default function AppConnectionModal({
     setLoading(true)
     try {
       if (oauth) {
-        await connectAmazonStore(app.id)
+        await connectAmazonStore()
         return
       }
       const connection = await saveConnection({

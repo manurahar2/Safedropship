@@ -8,6 +8,8 @@
  */
 
 import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
+import { requireUser } from './_auth'
+import { signGrant } from './subscription/activate'
 
 type Body = { plan?: string; provider?: string }
 
@@ -33,6 +35,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     send(res, 405, { ok: false, error: 'Use POST.' })
     return
   }
+  const user = await requireUser(req, res)
+  if (!user) return
 
   const body = readBody<Body>(req) ?? {}
   const plan = String(body.plan ?? '').trim()
@@ -60,7 +64,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'line_items[0][price_data][recurring][interval]': 'month',
           'line_items[0][price_data][product_data][name]': price.label,
           'line_items[0][quantity]': '1',
-          success_url: `${origin}/subscribe?checkout=success&plan=${plan}&provider=stripe`,
+          success_url: `${origin}/subscribe?checkout=success&plan=${plan}&provider=stripe&session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${origin}/subscribe?checkout=cancelled`,
           allow_promotion_codes: 'true',
         }),
@@ -138,8 +142,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return
     }
 
-    // No processor configured for this deployment yet: activate without charge.
-    send(res, 200, { ok: true, sandbox: true })
+    // No processor configured for this deployment yet: hand back a short-lived
+    // signed grant so the activation route can verify this checkout attempt.
+    send(res, 200, {
+      ok: true,
+      sandbox: true,
+      grant: signGrant(user.uid, plan as 'starter' | 'pro'),
+    })
   } catch {
     send(res, 502, { ok: false, error: 'The payment provider could not be reached. Try again.' })
   }

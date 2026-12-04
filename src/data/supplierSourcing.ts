@@ -1,4 +1,5 @@
 import { appDefinition, type SupplierAppId } from './appsService'
+import { apiFetch } from './apiClient'
 import { apiService } from './apiService'
 import { catalog, productFromSourced, type Product, type SafetyBadge } from './products'
 import { productPhoto } from './productMedia'
@@ -139,9 +140,8 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
   }
 
   try {
-    const response = await fetch('/api/search-products', {
+    const response = await apiFetch('/api/search-products', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ q: query.trim(), supplier: tab }),
     })
 
@@ -156,8 +156,11 @@ export async function searchSourcing(query: string, tab: SourcingSupplierId): Pr
       suppliers?: SupplierStatus[]
     }
     const live = (payload.results ?? []).filter(item => item.title)
+    // Strict lowest-first ordering across every supplier, catalogue rows included.
+    const landed = (item: SourcedProduct) => item.price + item.shipping
+    const merged = [...live, ...local].sort((a, b) => landed(a) - landed(b))
     return {
-      results: [...live, ...local],
+      results: merged,
       suppliers: payload.suppliers ?? [],
       live: live.length > 0,
     }
@@ -195,9 +198,8 @@ export type ImportResult =
 
 export async function importFromUrl(url: string): Promise<ImportResult> {
   try {
-    const response = await fetch('/api/import-url', {
+    const response = await apiFetch('/api/import-url', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url }),
     })
     const payload = (await response.json().catch(() => null)) as

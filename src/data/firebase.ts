@@ -51,6 +51,14 @@ export type UserProfile = {
   company?: string
   role?: string
   plan?: string
+  /** Admin console columns (written on signup/login, never by the user's own UI). */
+  authProvider?: string
+  phoneNumber?: string
+  signupDate?: string
+  lastLoginAt?: string
+  paymentStatus?: string
+  isBlocked?: boolean
+  blockedAt?: string
   accountSettings?: Record<string, unknown>
   repackRouting?: Record<string, unknown>
   connectedApps?: unknown[]

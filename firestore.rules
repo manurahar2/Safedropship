@@ -21,7 +21,19 @@ service cloud.firestore {
     // One profile document per account, plus that account's own products/orders.
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
-      allow create, update: if signedIn() && request.auth.uid == uid;
+      // A user may create their own profile, but never as an admin and never blocked.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == 'seller'
+        && request.resource.data.isBlocked == false;
+      // Owners may edit profile details, but role, isBlocked, plan and payment
+      // state are server-only fields (Admin SDK bypasses these rules).
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.isBlocked == resource.data.isBlocked
+        && request.resource.data.plan == resource.data.plan
+        && request.resource.data.paymentStatus == resource.data.paymentStatus;
       allow delete: if false;
 
       match /products/{productId} {
@@ -35,13 +47,29 @@ service cloud.firestore {
       // Connected stores. Tokens are written by the server, so the browser never needs
       // to read or store a supplier credential here.
       match /connections/{connectionId} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow write: if signedIn()
+          && request.auth.uid == uid
+          && !request.resource.data.keys().hasAny(['refreshToken', 'accessToken', 'secret']);
       }
 
-      // Subscription chosen at checkout (plan, status, payment provider).
+      // Subscription documents are written only by /api/subscription/activate.
       match /subscription/{documentId} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow write: if false;
       }
+    }
+
+    // Owner-only collections. No browser may read or write these; the admin API
+    // reaches them with the service account, which bypasses rules entirely.
+    match /admin_vault/{documentId} {
+      allow read, write: if false;
+    }
+    match /admin_email_logs/{documentId} {
+      allow read, write: if false;
+    }
+    match /admin_email_templates/{documentId} {
+      allow read, write: if false;
     }
 
     // Reviews: the document id is the customer's uid, so one review per account.

@@ -46,12 +46,14 @@ export default function SubscribePage() {
       const checkout = params.get('checkout')
       const paidPlan = params.get('plan') as SubscriptionPlanId | null
       const paidProvider = params.get('provider') as ProviderId | null
+      const sessionId = params.get('session_id') ?? undefined
       if (checkout === 'success' && paidPlan && SUBSCRIPTION_PLANS.some(plan => plan.id === paidPlan)) {
         try {
           const saved = await activateSubscription({
             plan: paidPlan,
             provider: paidProvider ?? 'stripe',
             email: active.user.email,
+            sessionId,
           })
           if (cancelled) return
           setCurrent(saved)
@@ -86,7 +88,7 @@ export default function SubscribePage() {
         window.location.assign(checkout.url)
         return
       }
-      await activateSubscription({ plan: planId, provider: 'sandbox', email: session?.user.email })
+      await activateSubscription({ plan: planId, provider: 'sandbox', email: session?.user.email, grant: checkout.grant })
       setNotice(`${plan.name} activated in sandbox mode — no card was charged. Add processor keys on the deployment to take live payments.`)
       window.setTimeout(() => navigate('/dashboard?welcome=1', { replace: true }), 1400)
     } catch (err) {

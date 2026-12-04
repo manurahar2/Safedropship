@@ -14,9 +14,12 @@ import {
   GoogleAuthProvider,
   OAuthProvider as FirebaseOAuthProvider,
   onAuthStateChanged,
+  RecaptchaVerifier,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
+  type ConfirmationResult,
   signOut,
   updateEmail,
   updatePassword as firebaseUpdatePassword,
@@ -212,6 +215,12 @@ export async function signUpWithPassword(input: {
     company: input.company,
     role: input.role,
     plan: 'free',
+    authProvider: 'password',
+    phoneNumber: user.phoneNumber ?? '',
+    paymentStatus: 'none',
+    isBlocked: false,
+    signupDate,
+    lastLoginAt: signupDate,
   })
   invalidateProfile(user.uid)
   const session = toSession(user, await profileFor(user.uid, true))
@@ -222,8 +231,41 @@ export async function signUpWithPassword(input: {
 export async function signInWithPassword(email: string, password: string): Promise<AuthSession> {
   const credential = await signInWithEmailAndPassword(auth, email, password)
   const user = credential.user
+  await patchUserProfile(user.uid, { lastLoginAt: new Date().toISOString(), authProvider: 'password' })
+  invalidateProfile(user.uid)
   const profile = await profileFor(user.uid, true)
   const session = toSession(user, profile)
+  writeSession(session)
+  return session
+}
+
+const signupDate = new Date().toISOString()
+
+let phoneConfirmation: ConfirmationResult | null = null
+
+/** Starts the phone OTP flow; the invisible reCAPTCHA mounts inside `container`. */
+export async function signInWithPhoneOtp(phoneNumber: string, container: HTMLElement): Promise<void> {
+  const verifier = new RecaptchaVerifier(auth, container, { size: 'invisible' })
+  phoneConfirmation = await signInWithPhoneNumber(auth, phoneNumber, verifier)
+}
+
+/** Completes the phone flow and saves the number on the account profile. */
+export async function confirmPhoneOtp(code: string): Promise<AuthSession> {
+  if (!phoneConfirmation) throw new Error('Request a new verification code first.')
+  const credential = await phoneConfirmation.confirm(code)
+  const user = credential.user
+  await ensureUserProfile(user.uid, {
+    email: user.email ?? undefined,
+    displayName: user.displayName ?? undefined,
+    phoneNumber: user.phoneNumber ?? '',
+    authProvider: 'phone',
+    paymentStatus: 'none',
+    isBlocked: false,
+    signupDate,
+    lastLoginAt: signupDate,
+  })
+  invalidateProfile(user.uid)
+  const session = toSession(user, await profileFor(user.uid, true))
   writeSession(session)
   return session
 }
@@ -235,6 +277,12 @@ export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSess
   await ensureUserProfile(user.uid, {
     email: user.email ?? undefined,
     displayName: user.displayName ?? undefined,
+    authProvider: provider === 'google' ? 'google' : provider,
+    phoneNumber: user.phoneNumber ?? '',
+    paymentStatus: 'none',
+    isBlocked: false,
+    signupDate,
+    lastLoginAt: signupDate,
   })
   invalidateProfile(user.uid)
   const session = toSession(user, await profileFor(user.uid, true))

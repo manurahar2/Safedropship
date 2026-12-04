@@ -120,7 +120,7 @@ export default function Workspace({ initialView }: { initialView?: string }) {
     setSaving(true)
     try {
       if (modalChannel.id === 'amazon') {
-        await connectAmazonStore('amazon-us')
+        await connectAmazonStore()
         return
       }
       await saveConnection({

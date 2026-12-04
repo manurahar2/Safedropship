@@ -6,7 +6,7 @@ import {
   TrendingUp, Lock, Store, ArrowRight, X, RefreshCw, Plus,
   Sparkles, Users, Menu, DollarSign, Activity, Layers, Package, Truck,
   ChevronRight, PanelLeftClose, PanelLeftOpen, MessageSquare, Handshake,
-  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, Download, type LucideIcon
+  GraduationCap, Rocket, Plug, Tag, Settings as Cog, Crown, Download, Flame, Star, type LucideIcon
 } from 'lucide-react'
 import {
   safetyMeta, demandLevel, type SafetyBadge
@@ -40,6 +40,7 @@ import ImportByUrl from '../components/ImportByUrl'
 import UltraPremiumHero from '../components/UltraPremiumHero'
 import { usePlan } from '../data/planContext'
 import { connectAmazonStore } from '../data/appsService'
+import TopSearchBar from '../components/TopSearchBar'
 import DisputeCenter, { type DisputeTicket } from '../components/DisputeCenter'
 import { fetchDisputeTickets, insertDisputeTicket } from '../data/cloudSync'
 import { signOutUser } from '../data/authService'
@@ -66,7 +67,22 @@ const roles: { id: Role; label: string; desc: string }[] = [
 
 type NavEntry = { id: string; label: string; icon: LucideIcon }
 
+/** Sidebar entries that open a dedicated route instead of an in-page section. */
+const NAV_ROUTES: Record<string, string> = {
+  'high-demanding': '/high-demanding',
+  'top-trending': '/top-trending',
+  'top-rated': '/top-rated',
+  'owner-console': '/admin',
+}
+
 const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
+  {
+    id: 'winning', label: 'Winning Products', items: [
+      { id: 'high-demanding', label: 'High Demanding Products', icon: Flame },
+      { id: 'top-trending', label: 'Top Trending', icon: TrendingUp },
+      { id: 'top-rated', label: 'Top Rated', icon: Star },
+    ],
+  },
   {
     id: 'sourcing', label: 'Sourcing', items: [
       { id: 'importer', label: 'Products', icon: Search },
@@ -96,6 +112,7 @@ const sellerGroups: { id: string; label: string; items: NavEntry[] }[] = [
       { id: 'settings', label: 'Settings', icon: Cog },
       { id: 'myhub', label: 'My SafeDropship', icon: Shield },
       { id: 'admin', label: 'Admin Panel', icon: Shield },
+      { id: 'owner-console', label: 'Owner Console', icon: Crown },
     ],
   },
 ]
@@ -155,7 +172,7 @@ export default function Dashboard() {
   const [active, setActive] = useState(() => searchParams.get('section') ?? startingSection(role))
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [rail, setRail] = useState(false)
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ sourcing: true, community: true, workspace: true })
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ winning: true, sourcing: true, community: true, workspace: true })
   const [toast, setToast] = useState(() => {
     const amazon = searchParams.get('amazon')
     const messages: Record<string, string> = {
@@ -172,7 +189,12 @@ export default function Dashboard() {
     return ''
   })
   const navItems = role === 'supplier' ? supplierNav : prepNav
-  const select = (id: string) => { setActive(id); setSidebarOpen(false) }
+  const select = (id: string) => {
+    const route = NAV_ROUTES[id]
+    setSidebarOpen(false)
+    if (route) { navigate(route); return }
+    setActive(id)
+  }
   const initials = auth
     ? auth.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()
     : 'SD'
@@ -331,6 +353,11 @@ export default function Dashboard() {
 
         {/* Main */}
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+          {role === 'seller' && (
+            <div className="mb-5">
+              <TopSearchBar />
+            </div>
+          )}
           {role === 'supplier' ? (
             <SupplierWorkspace section={active} notify={notify} />
           ) : role === 'prep' ? (
@@ -572,6 +599,7 @@ function MySafeDropship({ notify }: { notify: (m: string) => void }) {
 function Importer({ notify }: { notify: (m: string) => void }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const incomingQuery = searchParams.get('q') ?? ''
   const { plan, requestUpgrade } = usePlan()
   const { products } = useStore()
   const [sanitizer, setSanitizer] = useState(true)
@@ -606,6 +634,8 @@ function Importer({ notify }: { notify: (m: string) => void }) {
       <SectionHead title="Product Discovery & Supplier Optimizer" sub="Search AliExpress, 1688, CJ Dropshipping, Alibaba and DSers through the server-side sourcing API — open any result for images, variants, profit maths and a 1-click import to My Products." />
       <ShipFromToBar compact />
 
+      <SupplierSearch notify={notify} initialQuery={incomingQuery} guard={canImport} onImported={id => navigate(`/dashboard/product/${id}`)} />
+
       <ImportByUrl
         key={incomingUrl}
         notify={notify}
@@ -614,8 +644,6 @@ function Importer({ notify }: { notify: (m: string) => void }) {
         guard={canImport}
         onImported={id => navigate(`/dashboard/product/${id}`)}
       />
-
-      <SupplierSearch notify={notify} guard={canImport} onImported={id => navigate(`/dashboard/product/${id}`)} />
 
       <div className="glass-card rounded-xl p-4 flex flex-wrap items-center gap-3">
         <Sparkles className="w-4 h-4 text-maroon-500" />
@@ -1191,7 +1219,7 @@ function SafetyCenter({ notify }: { notify: (m: string) => void }) {
         <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-navy-900/50 border border-glassborder">
           <div className="w-40 text-sm font-medium">Amazon SP-API</div>
           <div className="flex-1 min-w-[180px] text-[11px] text-slate-400">{stores.filter(store => store.connected).length} channel(s) connected · tokens stay on SafeDropship servers</div>
-          <button onClick={() => { void connectAmazonStore('amazon-us').catch(() => notify('Could not open the Amazon consent screen')) }} className="px-4 py-2 rounded-lg maroon-btn text-white text-xs font-semibold">
+          <button onClick={() => { void connectAmazonStore().catch(() => notify('Could not open the Amazon consent screen')) }} className="px-4 py-2 rounded-lg maroon-btn text-white text-xs font-semibold">
             Connect with Amazon
           </button>
         </div>
