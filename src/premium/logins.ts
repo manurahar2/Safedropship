@@ -60,3 +60,18 @@ const SUPPLIER_LOGIN_URLS: Record<string, string> = {
 export function supplierLoginUrl(supplier: string): string {
   return SUPPLIER_LOGIN_URLS[supplier]
 }
+
+const SUPPLIER_SEARCH_URLS: Record<string, (query: string) => string> = {
+  AliExpress: query => `https://www.aliexpress.com/w/wholesale-${encodeURIComponent(query)}.html`,
+  Alibaba: query => `https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(query)}`,
+  '1688': query => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`,
+  'CJ Dropshipping': query => `https://cjdropshipping.com/search/${encodeURIComponent(query)}.html`,
+  DSers: query => `https://www.dsers.com/search?keyword=${encodeURIComponent(query)}`,
+  'China Direct Factories': query => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`,
+}
+
+/** The supplier's own listing for a catalogue product, so the seller can check it at the source. */
+export function supplierProductUrl(supplier: string, title: string): string {
+  const build = SUPPLIER_SEARCH_URLS[supplier]
+  return build ? build(title) : `https://www.google.com/search?q=${encodeURIComponent(`${title} ${supplier}`)}`
+}

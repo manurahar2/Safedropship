@@ -39,6 +39,7 @@ export function ImportListView() {
   const [pushed, setPushed] = useStored<string[]>(KEYS.imported + '.pushed', [])
   const [editorId, setEditorId] = useState<string | null>(null)
   const [editorErrors, setEditorErrors] = useState<string[]>([])
+  const [editorPricing, setEditorPricing] = useState(false)
   const [pricingOpen, setPricingOpen] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [rule] = usePricingRule()
@@ -46,7 +47,10 @@ export function ImportListView() {
   const [selected, setSelected] = useState<string[]>([])
   const [picker, setPicker] = useState<ImportedProduct[] | null>(null)
 
-  /** Items staged before the description field existed get store copy so they still push. */
+  /**
+   * The one place legacy items (staged before descriptions existed) get store
+   * copy, so the editor, the validation and the push all read the same value.
+   */
   useEffect(() => {
     if (!imported.some(item => item.description === undefined)) return
     setImported(current => current.map(item => (
@@ -85,6 +89,13 @@ export function ImportListView() {
 
   const editorItem = editorId ? imported.find(item => item.id === editorId) ?? null : null
 
+  /** Clicking a staged product opens the editor with its price rule and shipping maths. */
+  const openEditor = (id: string) => {
+    setEditorId(id)
+    setEditorErrors([])
+    setEditorPricing(false)
+  }
+
   /** One specific, actionable reason per problem instead of a generic failure. */
   const pushErrors = (item: ImportedProduct, storeName: string): string[] => {
     const problems: string[] = []
@@ -94,8 +105,7 @@ export function ImportListView() {
         : 'Choose which store to send this product to.')
     }
     if (item.title.trim().length < 5) problems.push('Title is too short. Use at least 5 characters.')
-    // Legacy imports arrive without copy; they fall back to generated store copy.
-    if ((item.description ?? defaultDescription(item)).trim().length < 20) problems.push('Description is missing. Write at least 20 characters.')
+    if ((item.description ?? '').trim().length < 20) problems.push('Description is missing. Write at least 20 characters.')
     if (!(item.retail > 0)) {
       problems.push('Selling price is missing.')
     } else if (rule.mode !== 'none') {
@@ -122,9 +132,7 @@ export function ImportListView() {
       return false
     }
     const ids = items.map(item => item.id)
-    setImported(current => current.map(item => (
-      ids.includes(item.id) ? { ...item, store: storeName, description: item.description ?? defaultDescription(item) } : item
-    )))
+    setImported(current => current.map(item => (ids.includes(item.id) ? { ...item, store: storeName } : item)))
     setPushed(current => [...current, ...ids.filter(id => !current.includes(id))])
     setSelected(current => current.filter(id => !ids.includes(id)))
     setPicker(null)
@@ -233,9 +241,11 @@ export function ImportListView() {
                       style={{ accentColor: 'var(--sd-s)' }}
                       aria-label={`Select ${item.title}`}
                     />
-                    <img src={item.image} alt={item.title} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                    <button onClick={() => openEditor(item.id)} className="h-14 w-14 shrink-0 overflow-hidden rounded-lg" aria-label={`Edit ${item.title}`}>
+                      <img src={item.image} alt={item.title} className="h-full w-full object-cover" />
+                    </button>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12px] font-bold text-slate-900">{item.title}</div>
+                      <button onClick={() => openEditor(item.id)} className="text-left text-[12px] font-bold text-slate-900 hover:underline">{item.title}</button>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] font-semibold text-slate-500">
                         <span className="rounded-full bg-slate-100 px-1.5 py-0.5">{item.supplier}</span>
                         <span className="font-mono">{item.sku}</span>
@@ -249,7 +259,7 @@ export function ImportListView() {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <button onClick={() => { setEditorId(item.id); setEditorErrors([]) }} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">
+                      <button onClick={() => openEditor(item.id)} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">
                         Edit
                       </button>
                       <button
@@ -316,6 +326,18 @@ export function ImportListView() {
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-[10.5px] text-slate-600">
                 Supplier cost {fmt(editorItem.cost)} + shipping {fmt(listingFor(editorItem).shipping)} · from {editorItem.supplier} · {editorItem.sku}
               </div>
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 p-2 text-center">
+                {[
+                  { label: 'Profit', value: fmt(listingFor(editorItem).profit), tone: listingFor(editorItem).profit >= 0 ? 'text-emerald-600' : 'text-rose-600' },
+                  { label: 'Margin', value: `${listingFor(editorItem).margin}%`, tone: 'text-slate-800' },
+                  { label: 'Shipping', value: fmt(listingFor(editorItem).shipping), tone: 'text-slate-800' },
+                ].map(item => (
+                  <div key={item.label}>
+                    <div className="text-[9px] uppercase tracking-wide text-slate-400">{item.label}</div>
+                    <div className={`text-[12px] font-bold ${item.tone}`}>{item.value}</div>
+                  </div>
+                ))}
+              </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block"><span className="sd-label">Selling price</span>
                   <input
@@ -337,6 +359,9 @@ export function ImportListView() {
                   onClick={() => update(editorItem.id, { retail: applyPricing({ cost: editorItem.cost, retail: editorItem.retail }, rule).price })}
                   className="sd-btn sd-btn-ghost !text-[10.5px]"
                 ><Percent className="h-3 w-3" /> Apply pricing rule</button>
+                <button onClick={() => setEditorPricing(current => !current)} className="sd-btn sd-btn-ghost !text-[10.5px]">
+                  <Percent className="h-3 w-3" /> {editorPricing ? 'Hide pricing rule' : 'Edit pricing rule'}
+                </button>
                 <button
                   onClick={() => { if (pushTo([editorItem], editorItem.store ?? '')) setEditorId(null) }}
                   className="sd-btn sd-btn-primary text-white"
@@ -346,6 +371,11 @@ export function ImportListView() {
                   <button onClick={() => openStoreCenter()} className="sd-btn sd-btn-ghost !text-[10.5px]"><Store className="h-3 w-3" /> Connect a store</button>
                 )}
               </div>
+              {editorPricing && (
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <PricingSettingsPanel compact />
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -522,17 +552,7 @@ export function TrackingView() {
 /* Open Orders — supplier split                                        */
 /* ------------------------------------------------------------------ */
 
-type DemoOrder = { id: string; customer: string; product: string; supplier: SupplierSource; total: number; stage: string }
-
-const demoOrders: DemoOrder[] = [
-  { id: 'SD-10241', customer: 'Austin, TX', product: 'Aurora LED Sunset Projector', supplier: 'AliExpress', total: 39.9, stage: 'Awaiting payment' },
-  { id: 'SD-10242', customer: 'Manchester, UK', product: 'Nova Portable Blender Pro', supplier: '1688 Dropshipping', total: 24.5, stage: 'To be ordered' },
-  { id: 'SD-10243', customer: 'Berlin, DE', product: 'Luxe Magnetic Charging Stand', supplier: 'CJ Dropshipping', total: 31.2, stage: 'To be ordered' },
-  { id: 'SD-10244', customer: 'Toronto, CA', product: 'Prime Pet Grooming Brush', supplier: 'Alibaba', total: 18.4, stage: 'Ordered' },
-  { id: 'SD-10245', customer: 'Sydney, AU', product: 'Air Yoga Resistance Set', supplier: 'Temu', total: 27.8, stage: 'Ordered' },
-  { id: 'SD-10246', customer: 'Paris, FR', product: 'Flex Bluetooth Tracker', supplier: 'BigBuy', total: 15.9, stage: 'Shipped' },
-  { id: 'SD-10247', customer: 'Mumbai, IN', product: 'Zen Ceramic Diffuser', supplier: 'Unmapped', total: 22.0, stage: 'To be ordered' },
-]
+type OrderRow = { id: string; customer: string; product: string; supplier: SupplierSource; total: number; stage: string }
 
 export function OpenOrdersView() {
   const { notify, fmt } = usePremium()
@@ -541,16 +561,14 @@ export function OpenOrdersView() {
   const [placed, setPlaced] = useStored<string[]>(KEYS.activity + '.placedOrders', [])
 
 
-  const list: DemoOrder[] = orders.length > 0
-    ? orders.map(order => ({
-        id: order.id,
-        customer: order.customer,
-        product: order.product,
-        supplier: (SUPPLIER_SOURCES.find(name => order.supplier.toLowerCase().includes(name.replace(' Dropshipping', '').toLowerCase())) ?? 'Unmapped'),
-        total: order.total,
-        stage: ['Awaiting payment', 'To be ordered', 'Ordered', 'Shipped'][order.stage],
-      }))
-    : demoOrders
+  const list: OrderRow[] = orders.map(order => ({
+    id: order.id,
+    customer: order.customer,
+    product: order.product,
+    supplier: (SUPPLIER_SOURCES.find(name => order.supplier.toLowerCase().includes(name.replace(' Dropshipping', '').toLowerCase())) ?? 'Unmapped'),
+    total: order.total,
+    stage: ['Awaiting payment', 'To be ordered', 'Ordered', 'Shipped'][order.stage],
+  }))
 
   const counts = supplierCounts(list)
   const shown = selected === 'All' ? list : list.filter(order => order.supplier === selected)
@@ -655,7 +673,7 @@ export function OpenOrdersView() {
 export function AppWorkspaceView({ appId }: { appId: string }) {
   const { notify, openStoreCenter, go, fmt } = usePremium()
   const app = appById(appId)
-  const { stores, disconnect, isConnected, markSynced } = useStoreConnections()
+  const { stores, disconnect, markSynced } = useStoreConnections()
   const { uninstall } = useInstalled()
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
@@ -671,7 +689,7 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
 
   const storeApp = isStorePlatform(app)
   const existing = stores.find(item => item.platformId === app.id)
-  const connected = isConnected(app.id)
+  const connected = Boolean(existing)
   const official = appUrlFor(app.id)
 
   const importProducts = () => {
@@ -687,8 +705,10 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
       description: `${product.title} from ${product.supplier} — blind-safe packaging, tracked delivery and a 90-day supplier warranty.`,
       importedAt: new Date().toISOString(),
     }))
-    setImported(current => [...rows.filter(row => !current.some(item => item.id === row.id)), ...current])
-    notify(`4 products imported from ${app.name} to your Import List`)
+    const added = rows.filter(row => !imported.some(item => item.id === row.id))
+    if (added.length === 0) { notify(`All four featured ${app.name} products are already in your Import List`); return }
+    setImported(current => [...added, ...current])
+    notify(`${added.length} product${added.length === 1 ? '' : 's'} imported from ${app.name} to your Import List`)
   }
 
   return (
@@ -748,9 +768,6 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
               onClick={() => { disconnect(app.id); notify(`${app.name} disconnected · status back to Disconnected`) }}
               className="sd-btn mt-1.5 w-full border border-rose-200 bg-rose-50 !text-[10.5px] text-rose-600"
             ><Trash2 className="h-3.5 w-3.5" /> Disconnect Store</button>
-          )}
-          {storeApp && (
-            <button onClick={() => openStoreCenter(app.id)} className="sd-btn sd-btn-ghost mt-2 w-full !text-[10.5px]"><Store className="h-3.5 w-3.5" /> Open Store Connection Center</button>
           )}
           <p className="mt-2 text-[9.5px] leading-snug text-slate-400">No store is auto-connected: verify the exact store name, URL, Seller ID, region and API key, then enter the 6-digit security code. Keys are never stored in Firestore.</p>
         </div>

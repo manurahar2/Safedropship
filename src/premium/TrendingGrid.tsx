@@ -10,7 +10,7 @@ import { usePremium } from './context'
 import { KEYS, useStored, type ImportedProduct } from './store'
 import { applyPricing, estimateShipping, usePricingRule, type PricedProduct } from './pricing'
 import { SHIP_FROM, SHIP_TO, bestLane, type Lane, type WarehouseCountry } from './shipping'
-import { supplierLoginUrl } from './logins'
+import { supplierProductUrl } from './logins'
 
 const BATCH = 50
 
@@ -44,7 +44,7 @@ const dealScore = (row: Row) => {
 
 /** Top Trending Worldwide Products: 50 first, then 50 more on every click. */
 export default function TrendingGrid() {
-  const { query, collection, setCollection, setQuery, openProduct, fmt, searchTick, notify } = usePremium()
+  const { query, collection, setCollection, setQuery, fmt, searchTick, notify } = usePremium()
   const [market, setMarket] = useState<MarketId | 'all'>('all')
   const [supplier, setSupplier] = useState<SupplierId | 'all'>('all')
   const [shipFrom, setShipFrom] = useState<WarehouseCountry | 'Any'>('Any')
@@ -116,6 +116,12 @@ export default function TrendingGrid() {
       importedAt: new Date().toISOString(),
     })
     notify(`${product.title} added to Import List at ${fmt(priced.price)}`)
+  }
+
+  /** One click on a result opens the supplier's listing in a new tab and stages it for editing. */
+  const openOnSupplier = (product: TrendProduct) => {
+    if (imported.some(item => item.id === product.id)) { notify(`Opening ${product.title} on ${product.supplier} · already in Import List`); return }
+    importProduct(product)
   }
 
   const rows = useMemo<Row[]>(() => {
@@ -261,8 +267,9 @@ export default function TrendingGrid() {
           <ProductCard
             key={row.product.id}
             row={row}
-            onOpen={() => openProduct(row.product)}
+            onOpen={() => openOnSupplier(row.product)}
             onImport={() => importProduct(row.product)}
+            href={supplierProductUrl(row.product.supplier, row.product.title)}
             imported={imported.some(item => item.id === row.product.id)}
             fmt={fmt}
           />
@@ -296,28 +303,29 @@ export default function TrendingGrid() {
   )
 }
 
-function ProductCard({ row, onOpen, onImport, imported, fmt }: {
+function ProductCard({ row, onOpen, onImport, imported, fmt, href }: {
   row: Row
   onOpen: () => void
   onImport: () => void
   imported: boolean
   fmt: (value: number) => string
+  href: string
 }) {
   const { product, priced, lane } = row
   return (
     <article className="sd-card sd-card-hover group flex flex-col overflow-hidden">
-      <button onClick={onOpen} className="relative h-36 overflow-hidden bg-slate-100 text-left" aria-label={`Open ${product.title}`}>
+      <a href={href} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="relative block h-36 overflow-hidden bg-slate-100 text-left" aria-label={`Open ${product.title} on ${product.supplier}`}>
         <img src={product.image} alt={product.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/90 px-1.5 py-0.5 text-[8.5px] font-bold text-white">{product.marketBadge}</span>
         <span className="absolute right-1.5 top-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8.5px] font-bold text-slate-800">
           {collectionLabel(product.collections[0])}
         </span>
         <span className="absolute bottom-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8.5px] font-bold text-slate-700">{product.supplier}</span>
-      </button>
+      </a>
       <div className="flex flex-1 flex-col p-2.5">
-        <button onClick={onOpen} className="line-clamp-2 min-h-[30px] text-left text-[11.5px] font-semibold leading-snug text-slate-900">
+        <a href={href} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="line-clamp-2 min-h-[30px] text-left text-[11.5px] font-semibold leading-snug text-slate-900 hover:underline">
           {product.title}
-        </button>
+        </a>
         <div className="mt-1 flex items-center gap-1 text-[9px] text-slate-500">
           <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {product.rating}
           <span className="ml-auto flex items-center gap-0.5"><TrendingUp className="h-2.5 w-2.5" />{priced.margin}%</span>
@@ -344,11 +352,11 @@ function ProductCard({ row, onOpen, onImport, imported, fmt }: {
               <Package className="h-3 w-3" /> {imported ? 'Imported ✓' : 'Import'}
             </button>
             <a
-              href={supplierLoginUrl(product.supplier)}
+              href={supplierProductUrl(product.supplier, product.title)}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-lg border border-slate-200 px-1.5 py-1 text-[9px] font-bold text-slate-600 hover:border-[color:var(--sd-s)] hover:text-[color:var(--sd-s)]"
-              title={`Open ${product.supplier} login`}
+              title={`Open this product on ${product.supplier}`}
             >
               Open
             </a>
