@@ -3,7 +3,7 @@ import {
   ArrowRight, Flame, Link2, Package, Search, SlidersHorizontal, Sparkles, Star, TrendingUp, Truck, X,
 } from 'lucide-react'
 import {
-  COLLECTIONS, MARKETS, SUPPLIERS, directSearchCount, feed, productByIndex, urlSearchMeta,
+  COLLECTIONS, MARKETS, SUPPLIERS, directSearchCount, feed, productByIndex, slugifyQuery, urlSearchMeta,
   type CollectionId, type MarketId, type SupplierId, type TrendProduct,
 } from './catalog'
 import { usePremium } from './context'
@@ -53,7 +53,6 @@ export default function TrendingGrid() {
   const [sort, setSort] = useState<typeof SORTS[number]['id']>('deal')
   const [visible, setVisible] = useState(BATCH)
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
-  const [importedUrl, setImportedUrl] = useState('')
   const [rule] = usePricingRule()
 
   useEffect(() => {
@@ -74,18 +73,23 @@ export default function TrendingGrid() {
   const urlMeta = useMemo(() => urlSearchMeta(query), [query])
   const directCount = useMemo(() => (query.trim() ? directSearchCount(query) : 0), [query])
   const showImport = Boolean(query.trim()) && (Boolean(urlMeta) || directCount === 0)
+  /* A URL import gets a stable id, so re-importing the same link is a no-op. */
+  const urlTitle = urlMeta?.title ?? query.trim()
+  const urlImportId = urlTitle ? `url-${slugifyQuery(urlTitle)}` : ''
+  const urlImported = Boolean(urlImportId) && imported.some(item => item.id === urlImportId)
 
   const stage = (entry: ImportedProduct) => {
     setImported(current => (current.some(item => item.id === entry.id) ? current : [entry, ...current]))
   }
 
   const importFromUrl = () => {
-    const title = urlMeta?.title ?? query.trim()
+    const title = urlTitle
     if (!title) return
+    if (urlImported) { notify(`${title} is already in your Import List`); return }
     const sample = productByIndex(2)
     const priced = applyPricing({ cost: sample.cost, retail: sample.retail }, rule)
     stage({
-      id: `url-${Date.now()}`,
+      id: urlImportId,
       title,
       image: sample.image,
       cost: sample.cost,
@@ -95,7 +99,6 @@ export default function TrendingGrid() {
       description: `${title} imported from ${urlMeta?.label ?? 'a supplier URL'} — blind-safe packaging and tracked delivery.`,
       importedAt: new Date().toISOString(),
     })
-    setImportedUrl(query.trim())
     notify(`${title} imported · open My Products to publish it`)
   }
 
@@ -219,7 +222,7 @@ export default function TrendingGrid() {
           <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--sd-s)' }} />
           <span className="text-[11.5px] text-slate-600">Search Results for “<span className="font-bold text-slate-900">{query}</span>”</span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">({rows.length} products)</span>
-          {imported.some(item => item.title === (urlMeta?.title ?? query.trim())) && (
+          {urlImported && (
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Imported</span>
           )}
           <button onClick={() => setQuery('')} className="ml-auto flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50">
@@ -248,7 +251,7 @@ export default function TrendingGrid() {
             className="sd-btn sd-btn-primary text-white"
             style={{ background: 'var(--sd-s)' }}
           >
-            {importedUrl === query.trim() ? 'Imported ✓' : 'Import this URL'}
+            {urlImported ? 'Imported ✓' : 'Import this URL'}
           </button>
         </div>
       )}

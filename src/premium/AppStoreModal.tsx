@@ -161,7 +161,7 @@ export default function AppStoreModal({ initialTab = 'all', onClose }: { initial
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" onClick={onClose}>
-      <div className="sd-card flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
+      <div className="sd-card flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div>
             <div className="text-base font-bold text-slate-900">{pending ? `Install ${pending.name}` : 'App Store'}</div>

@@ -28,7 +28,7 @@ function useClickOutside(onClose: () => void) {
   return ref
 }
 
-const badge = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em]'
+const badge = 'items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em]'
 
 const NOTIFICATIONS = [
   { id: 'n1', tab: 'From Safe Dropship', title: 'Shipping Update — Shipping Price Adjustment Notice', desc: 'YunExpress lane CN → US adjusted by $0.14/kg from Monday.', time: '12 min ago' },
@@ -88,7 +88,7 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
           <button onClick={() => go('home')} className="flex items-center gap-2 text-left" aria-label="Safe Dropship home">
             <BrandMark />
           </button>
-          <span className={`${badge} ml-1 hidden border border-amber-300/40 bg-amber-300/15 text-amber-200 2xl:inline-flex`}>
+          <span className={`${badge} ml-1 hidden border border-amber-300/40 bg-amber-300/15 text-amber-200 md:inline-flex`}>
             <Sparkles className="h-3 w-3" /> Ultra Premium Dropshipping
           </span>
         </div>
@@ -128,7 +128,7 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
         </form>
 
         {/* Utility controls */}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
           <ThemeBadge />
 
           {user ? (
@@ -141,7 +141,9 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
           ) : (
             <div className="flex items-center gap-1.5">
               <button onClick={() => openAuth('login')} className="sd-btn sd-btn-light">Login</button>
-              <button onClick={() => openAuth('register')} className="sd-btn sd-btn-accent">Register</button>
+              <span className="hidden sm:block">
+                <button onClick={() => openAuth('register')} className="sd-btn sd-btn-accent">Register</button>
+              </span>
             </div>
           )}
 
@@ -223,16 +225,18 @@ function ThemeBadge() {
           <span className="h-2 w-2 rounded-full" style={{ background: 'var(--sd-s)' }} />
         </span>
       </button>
-      <button
-        onClick={() => { theme.setAuto(!theme.auto); notify(theme.auto ? 'Theme auto-morph locked' : 'Click-to-morph theme enabled') }}
-        title={theme.auto ? 'Click-to-morph is on — click to lock' : 'Click-to-morph is off — click to enable'}
-        className="rounded-lg p-2 text-white/80 hover:bg-white/10 hover:text-white"
-        aria-label="Toggle click-to-morph"
-      >
-        {theme.auto ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-      </button>
+      <span className="hidden sm:inline-flex">
+        <button
+          onClick={() => { theme.setAuto(!theme.auto); notify(theme.auto ? 'Theme auto-morph locked' : 'Click-to-morph theme enabled') }}
+          title={theme.auto ? 'Click-to-morph is on — click to lock' : 'Click-to-morph is off — click to enable'}
+          className="rounded-lg p-2 text-white/80 hover:bg-white/10 hover:text-white"
+          aria-label="Toggle click-to-morph"
+        >
+          {theme.auto ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+        </button>
+      </span>
       {pickerOpen && (
-        <div className="sd-dropdown absolute right-0 top-full z-[70] mt-2 max-h-[70vh] w-72 overflow-y-auto p-2 text-slate-800">
+        <div className="sd-dropdown absolute right-0 top-full z-[70] mt-2 max-h-[70dvh] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-2 text-slate-800">
           <div className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">10 luxury palettes</div>
           {PALETTES.map((palette, index) => (
             <button

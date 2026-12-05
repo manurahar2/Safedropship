@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import {
   Boxes, ChevronRight, CreditCard, DollarSign, FileText, Info, Layers, MapPin,
-  Package, Percent, Plus, Save, Settings2, ShoppingBag, Store, Trash2, Truck, Users, X,
+  Package, Percent, Plus, Settings2, ShoppingBag, Store, Trash2, Truck, Users, X,
 } from 'lucide-react'
 import { usePremium } from './context'
 import PricingSettingsPanel from './PricingSettingsPanel'
-import { KEYS, useStored } from './store'
+import { KEYS, useStored, type ImportedProduct } from './store'
 import { STORE_PLATFORMS, useStoreConnections } from './storeConnections'
 
 /* ------------------------------------------------------------------ */
@@ -71,7 +71,7 @@ function Radio({ name, label, checked, onChange }: { name: string; label: string
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/65 p-3" onClick={onClose}>
-      <div className="sd-card max-h-[92vh] w-full max-w-lg overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
+      <div className="sd-card max-h-[92dvh] w-full max-w-lg overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <div className="text-sm font-bold text-slate-900">{title}</div>
           <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="Close"><X className="h-4 w-4" /></button>
@@ -95,7 +95,7 @@ type SupplierAccount = { id: string; name: string; account: string }
 
 export default function SellerCenter() {
   const { notify } = usePremium()
-  const { stores } = useStoreConnections()
+  const { stores, markSynced } = useStoreConnections()
   const [tab, setTab] = useState<TabId>('general')
   const [settings, setSettings] = useStored<Record<string, unknown>>(KEYS.settings, {})
   const [modal, setModal] = useState<null | 'staff-plan' | 'affiliate-join' | 'affiliate-dashboard' | 'business' | 'add-store' | 'add-supplier' | 'change-plan'>(null)
@@ -110,6 +110,9 @@ export default function SellerCenter() {
   const [supplierAccounts, setSupplierAccounts] = useStored<SupplierAccount[]>(KEYS.settings + '.supplierAccounts', [])
   const [supplierDraft, setSupplierDraft] = useState({ name: 'AliExpress', account: '' })
   const [mapRows, setMapRows] = useStored<MapRow[]>(KEYS.settings + '.mapping', [])
+  const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
+  const [, setPushed] = useStored<string[]>(KEYS.imported + '.pushed', [])
+  const [productRules, setProductRules] = useStored<{ id: string; product: string; rule: string }[]>(KEYS.settings + '.productRules', [])
   const [shipRows, setShipRows] = useStored<ShipRow[]>(KEYS.settings + '.shippingRows', [])
   const [phoneRows, setPhoneRows] = useStored<{ id: string; country: string; phone: string }[]>(KEYS.settings + '.phoneRows', [])
   const [orderSupplier, setOrderSupplier] = useState<typeof SUPPLIER_TABS[number]>('AliExpress')
@@ -120,6 +123,7 @@ export default function SellerCenter() {
   const [business, setBusiness] = useStored<Record<string, string>>(KEYS.settings + '.business', {})
   const [businessDraft, setBusinessDraft] = useState<Record<string, string>>({})
 
+  const referralLink = `https://safedropship.com/?ref=${String(value('affiliate-channel', 'partner')).toLowerCase().replace(/\s+/g, '-') || 'partner'}`
   const activeSuppliers = SUPPLIER_TABS.map(name => ({ name, connected: supplierAccounts.some(item => item.name === name) }))
   const productsLimit = 3000
   const productsUsed = 0
@@ -279,12 +283,6 @@ export default function SellerCenter() {
                 </div>
               </Card>
               <Card title="Billing History" desc="Invoices for your Safe Dropship subscription and service fees.">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <input type="date" value={value('billingFrom', '')} onChange={event => set('billingFrom', event.target.value)} className={`${input} !w-auto !py-1.5 !text-[11px]`} aria-label="From date" />
-                  <span className="text-[10px] text-slate-400">to</span>
-                  <input type="date" value={value('billingTo', '')} onChange={event => set('billingTo', event.target.value)} className={`${input} !w-auto !py-1.5 !text-[11px]`} aria-label="To date" />
-                  <button onClick={() => flash('Billing history filtered')} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">Apply</button>
-                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[520px] text-[11px]">
                     <thead><tr className="bg-slate-50 text-left text-slate-500"><th className="p-2.5">Date</th><th className="p-2.5">Description</th><th className="p-2.5">Amount</th><th className="p-2.5">Status</th></tr></thead>
@@ -386,16 +384,30 @@ export default function SellerCenter() {
               <Card title="Product Migration Tool" desc="Migrate products and mappings from one connected store to another.">
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="block"><span className="sd-label">Store A</span>
-                    <select value={value('migrateFrom', stores[0]?.name ?? 'Amazon')} onChange={event => set('migrateFrom', event.target.value)} className={`${input} mt-1 !w-40`}>
-                      {(stores.length ? stores.map(item => item.name) : ['Amazon', 'Shopify', 'eBay']).map(name => <option key={name}>{name}</option>)}
+                    <select value={value('migrateFrom', stores[0]?.name ?? '')} onChange={event => set('migrateFrom', event.target.value)} className={`${input} mt-1 !w-40`}>
+                      {stores.map(store => <option key={store.platformId}>{store.name}</option>)}
                     </select>
                   </label>
                   <label className="block"><span className="sd-label">Store B</span>
-                    <select value={value('migrateTo', stores[1]?.name ?? 'Shopify')} onChange={event => set('migrateTo', event.target.value)} className={`${input} mt-1 !w-40`}>
-                      {(stores.length ? stores.map(item => item.name) : ['Amazon', 'Shopify', 'eBay']).map(name => <option key={name}>{name}</option>)}
+                    <select value={value('migrateTo', stores[1]?.name ?? '')} onChange={event => set('migrateTo', event.target.value)} className={`${input} mt-1 !w-40`}>
+                      {stores.map(store => <option key={store.platformId}>{store.name}</option>)}
                     </select>
                   </label>
-                  <button onClick={() => flash(`Products and mappings migrated from ${value('migrateFrom', 'Amazon')} to ${value('migrateTo', 'Shopify')}`)} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Migrate products</button>
+                  <button
+                    onClick={() => {
+                      if (stores.length < 2) { notify('Connect two stores before migrating products'); return }
+                      const from = String(value('migrateFrom', stores[0].name))
+                      const to = String(value('migrateTo', stores[1].name))
+                      if (from === to) { notify('Choose two different stores to migrate between'); return }
+                      const moving = imported.filter(item => item.store === from)
+                      if (moving.length === 0) { notify(`No imported products are assigned to ${from}`); return }
+                      setImported(current => current.map(item => (item.store === from ? { ...item, store: to } : item)))
+                      setPushed(current => current.filter(id => !moving.some(item => item.id === id)))
+                      notify(`${moving.length} product${moving.length === 1 ? '' : 's'} migrated from ${from} to ${to} · push again to publish`)
+                    }}
+                    disabled={stores.length < 2}
+                    className="sd-btn sd-btn-primary text-white disabled:opacity-50" style={{ background: 'var(--sd-s)' }}
+                  >Migrate products</button>
                 </div>
               </Card>
             </>
@@ -417,7 +429,7 @@ export default function SellerCenter() {
               </div>
               <div className="mt-2 flex gap-2">
                 <button onClick={() => setMapRows(current => [...current, { id: `map-${Date.now()}`, storeValue: '', supplierValue: '' }])} className="sd-btn sd-btn-ghost !text-[10.5px]"><Plus className="h-3 w-3" /> Add mapping</button>
-                <button onClick={() => flash(`${mapRows.length} mappings saved`)} className="sd-btn sd-btn-primary !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>SAVE</button>
+                <span className="self-center text-[9.5px] text-slate-400">{mapRows.length} mapping{mapRows.length === 1 ? '' : 's'} saved as you edit</span>
               </div>
             </Card>
           )}
@@ -442,10 +454,8 @@ export default function SellerCenter() {
                   />
                   <span className="mt-0.5 block text-right text-[9px] text-slate-400">{String(value(`orderMessage-${orderSupplier}`, '')).length}/1000</span>
                 </label>
-                <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
-                  <input value={value(`channelMessage-${orderSupplier}`, '')} onChange={event => set(`channelMessage-${orderSupplier}`, event.target.value)} placeholder="Store-specific supplier message" className={input} />
-                  <button onClick={() => flash(`${orderSupplier} order message saved`)} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>SAVE</button>
-                </div>
+                <input value={value(`channelMessage-${orderSupplier}`, '')} onChange={event => set(`channelMessage-${orderSupplier}`, event.target.value)} placeholder="Store-specific supplier message" className={`${input} mt-2`} />
+                <p className="mt-1 text-[9.5px] text-slate-400">Messages save as you type and are attached to every {orderSupplier} order.</p>
               </Card>
 
               <Card title="Phone Number Optimization" desc="Override the buyer phone when a supplier requires a local number.">
@@ -500,7 +510,14 @@ export default function SellerCenter() {
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <label className="block"><span className="sd-label">From</span><input type="date" value={value('syncFrom', '')} onChange={event => set('syncFrom', event.target.value)} className={`${input} mt-1 !w-36`} /></label>
                   <label className="block"><span className="sd-label">To</span><input type="date" value={value('syncTo', '')} onChange={event => set('syncTo', event.target.value)} className={`${input} mt-1 !w-36`} /></label>
-                  <button onClick={() => flash('Store orders synchronized for the selected range')} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>Sync now</button>
+                  <button
+                    onClick={() => {
+                      if (stores.length === 0) { notify('Connect a store before syncing orders'); return }
+                      stores.forEach(store => markSynced(store.platformId))
+                      flash(`Orders synced for ${stores.length} store${stores.length === 1 ? '' : 's'} · ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`)
+                    }}
+                    className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}
+                  >Sync now</button>
                 </div>
               </Card>
             </>
@@ -574,7 +591,26 @@ export default function SellerCenter() {
               <Card title="Global shipping method based on product" desc="Search a supplier product title to attach a product-specific shipping rule.">
                 <div className="flex flex-wrap gap-2">
                   <input value={value('shipProductQuery', '')} onChange={event => set('shipProductQuery', event.target.value)} placeholder="Search supplier product title" className={`${input} flex-1`} />
-                  <button onClick={() => flash(value('shipProductQuery', '') ? `Shipping rule attached to “${value('shipProductQuery', '')}”` : 'Enter a product title first')} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Assign rule</button>
+                  <button
+                    onClick={() => {
+                      const title = String(value('shipProductQuery', '')).trim()
+                      if (!title) { notify('Enter a product title first'); return }
+                      const rule = `${value('shipMethod', 'Safe Dropship Express')} · ${value('shipDays', '5-8')} days · $${value('shipCost', '4.20')}`
+                      setProductRules(current => [{ id: `product-rule-${Date.now()}`, product: title, rule }, ...current.filter(row => row.product.toLowerCase() !== title.toLowerCase())])
+                      set('shipProductQuery', '')
+                      flash(`Shipping rule attached to “${title}”`)
+                    }}
+                    className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}
+                  >Assign rule</button>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {productRules.map(row => (
+                    <div key={row.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10.5px]">
+                      <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{row.product}</span>
+                      <span className="text-slate-500">{row.rule}</span>
+                      <button onClick={() => setProductRules(current => current.filter(item => item.id !== row.id))} className="text-slate-400 hover:text-rose-600" aria-label={`Remove rule for ${row.product}`}><Trash2 className="h-3.5 w-3.5" /></button>
+                    </div>
+                  ))}
                 </div>
               </Card>
             </>
@@ -619,9 +655,7 @@ export default function SellerCenter() {
                   </label>
                 </div>
                 <div className="mt-3 flex items-center gap-2">
-                  <button onClick={() => flash('Fulfillment settings saved')} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}><Save className="h-3.5 w-3.5" /> Save</button>
-                  <button onClick={() => flash('Test email queued to your account address')} className="sd-btn sd-btn-ghost">Send test email</button>
-                  <span className="ml-auto flex items-center gap-1 text-[9.5px] text-slate-400"><Info className="h-3 w-3" /> Applied to every future tracking update</span>
+                  <span className="flex items-center gap-1 text-[9.5px] text-slate-400"><Info className="h-3 w-3" /> Saved as you edit · applied to every future tracking update</span>
                 </div>
               </Card>
             </>
@@ -707,8 +741,11 @@ export default function SellerCenter() {
           <div className="rounded-lg border border-slate-200 p-2.5">
             <div className="sd-label">Referral link</div>
             <div className="mt-1 flex gap-1.5">
-              <input readOnly value={`https://safedropship.com/?ref=${String(value('affiliate-channel', 'partner')).toLowerCase().replace(/\s+/g, '-') || 'partner'}`} className={`${input} !text-[10.5px]`} />
-              <button onClick={() => flash('Referral link copied')} className="sd-btn sd-btn-ghost shrink-0 !px-2 !text-[10px]">Copy</button>
+              <input readOnly value={referralLink} className={`${input} !text-[10.5px]`} />
+              <button
+                onClick={() => { void navigator.clipboard.writeText(referralLink).then(() => flash('Referral link copied')).catch(() => flash('Copy was blocked — select the link to copy it')) }}
+                className="sd-btn sd-btn-ghost shrink-0 !px-2 !text-[10px]"
+              >Copy</button>
             </div>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-2">

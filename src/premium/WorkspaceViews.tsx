@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import {
-  BadgeCheck, Boxes, Check, CheckCircle2, ClipboardList, Clock, Crown, Handshake, Heart,
+  Boxes, Check, CheckCircle2, ClipboardList, Crown, Handshake, Heart,
   History, Layers, Package, PackageCheck, Paintbrush, Play, Plus, Scale, Send, ShieldCheck,
-  ShoppingCart, Star, Store, Ticket as TicketIcon, Trash2, Truck, Wallet,
+  ShoppingCart, Store, Ticket as TicketIcon, Trash2, Truck, Wallet,
 } from 'lucide-react'
 import { usePremium } from './context'
 import { apiService } from '../data/apiService'
@@ -11,6 +11,7 @@ import { KEYS, useStored, type CartLine, type ImportedProduct } from './store'
 import { productById, marginPercent, products } from './catalog'
 import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { useStoreConnections } from './storeConnections'
+import { downloadCsv } from './csv'
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -51,60 +52,6 @@ function useActivity() {
 /* Sourcing                                                            */
 /* ------------------------------------------------------------------ */
 
-const FACTORIES = [
-  { name: 'Shenzhen VoltTech Electronics', hub: '1688 · Shenzhen', category: 'Consumer Electronics', moq: 20, lead: '2–4 days', rating: 4.9, orders: '38,400', years: 9 },
-  { name: 'Yiwu HomeEase Manufacturing', hub: 'CJ · Yiwu', category: 'Home & Garden', moq: 30, lead: '3–5 days', rating: 4.7, orders: '21,900', years: 6 },
-  { name: 'Guangzhou FitLine Wearables', hub: 'Taobao · Guangzhou', category: 'Wearables', moq: 50, lead: '4–6 days', rating: 4.2, orders: '12,600', years: 4 },
-  { name: 'Tiruppur Knit Cluster', hub: 'Direct · Tiruppur', category: "Men's Clothing", moq: 100, lead: '5–7 days', rating: 4.6, orders: '9,300', years: 5 },
-  { name: 'Seoul K-Beauty Labs', hub: 'Alibaba · Seoul', category: 'Health & Beauty', moq: 40, lead: '4–6 days', rating: 4.8, orders: '15,100', years: 7 },
-  { name: 'Ningbo Bag & Shoe Works', hub: '1688 · Ningbo', category: 'Bags & Shoes', moq: 25, lead: '3–6 days', rating: 4.5, orders: '18,700', years: 10 },
-]
-
-export function FactoriesView() {
-  const { notify } = usePremium()
-  const { log } = useActivity()
-  const [query, setQuery] = useState('')
-  const shown = FACTORIES.filter(factory => `${factory.name} ${factory.category} ${factory.hub}`.toLowerCase().includes(query.toLowerCase()))
-  return (
-    <div>
-      <Head title="Factories & Verified Suppliers" sub="12,000+ audited factories across China, India, Korea and Turkey. Every partner signs the blind-packaging agreement and passes a five-point audit." />
-      <div className="mb-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 sm:max-w-sm">
-        <Layers className="h-4 w-4 text-slate-400" />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search factory, category or hub" className="flex-1 bg-transparent text-xs text-slate-800 outline-none" />
-      </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {shown.map(factory => (
-          <div key={factory.name} className="sd-card flex flex-col p-3.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[12.5px] font-bold leading-snug text-slate-900">{factory.name}</div>
-                <div className="text-[10px] text-slate-500">{factory.hub} · {factory.category}</div>
-              </div>
-              <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[8.5px] font-bold text-emerald-700"><ShieldCheck className="h-2.5 w-2.5" /> BLIND-SAFE</span>
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-[10px]">
-              <div><div className="text-slate-400">Rating</div><div className="flex items-center gap-1 font-bold text-slate-800"><Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />{factory.rating}</div></div>
-              <div><div className="text-slate-400">Orders</div><div className="font-bold text-slate-800">{factory.orders}</div></div>
-              <div><div className="text-slate-400">MOQ</div><div className="font-bold text-slate-800">{factory.moq} pcs</div></div>
-            </div>
-            <div className="mt-2 flex items-center gap-3 text-[9.5px] text-slate-500">
-              <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{factory.lead}</span>
-              <span className="flex items-center gap-1"><BadgeCheck className="h-3 w-3 text-emerald-500" />{factory.years} yrs verified</span>
-            </div>
-            <button
-              onClick={() => { log(`RFQ sent to ${factory.name}`); notify(`RFQ sent to ${factory.name} · response under 4h`) }}
-              className="sd-btn sd-btn-primary mt-3 w-full text-white" style={{ background: 'var(--sd-s)' }}
-            >
-              <Send className="h-3.5 w-3.5" /> Request quote · MOQ {factory.moq}
-            </button>
-          </div>
-        ))}
-      </div>
-      {shown.length === 0 && <Empty title="No factory matches that search" sub="Try a category such as electronics, home, apparel or beauty." />}
-    </div>
-  )
-}
-
 const BRANDS = [
   { name: 'VoltTech', niche: 'Charging & power', region: 'China · global', skus: 214, royalty: '6%', moq: 50 },
   { name: 'HomeEase', niche: 'Kitchen & storage', region: 'China · EU', skus: 388, royalty: '5%', moq: 30 },
@@ -117,10 +64,16 @@ const BRANDS = [
 export function BrandsView() {
   const { notify } = usePremium()
   const { log } = useActivity()
+  const [requested, setRequested] = useStored<string[]>('safedropship.premium.licenceRequests', [])
+  const request = (name: string) => {
+    const already = requested.includes(name)
+    setRequested(current => (already ? current.filter(item => item !== name) : [...current, name]))
+    log(already ? `${name} licence request withdrawn` : `${name} licence requested`)
+    notify(already ? `${name} licence request withdrawn` : `${name} licence request recorded`)
+  }
   return (
     <div>
-      <Head title="Brands & Private Label" sub="License a ready brand or launch your own with ODM tooling, packaging design and blind-labelled cartons."
-        right={<button onClick={() => { log('Private label brief started'); notify('Private label brief started · design team notified') }} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Start private label brief</button>} />
+      <Head title="Brands & Private Label" sub="License a ready brand or launch your own with ODM tooling, packaging design and blind-labelled cartons." />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {BRANDS.map(brand => (
           <div key={brand.name} className="sd-card flex flex-col p-3.5">
@@ -132,7 +85,12 @@ export function BrandsView() {
               <div className="flex justify-between"><span className="text-slate-400">Royalty</span><span className="font-semibold">{brand.royalty}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">MOQ</span><span className="font-semibold">{brand.moq} pcs</span></div>
             </div>
-            <button onClick={() => { log(`${brand.name} licence requested`); notify(`${brand.name} licence request sent`) }} className="sd-btn sd-btn-ghost mt-3 w-full">Request licence</button>
+            <button
+              onClick={() => request(brand.name)}
+              className={`sd-btn mt-3 w-full ${requested.includes(brand.name) ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-ghost'}`}
+            >
+              {requested.includes(brand.name) ? <><Check className="h-3.5 w-3.5" /> Licence requested</> : 'Request licence'}
+            </button>
           </div>
         ))}
       </div>
@@ -536,14 +494,13 @@ export function PackagingView() {
             className={`${input} mt-1`}
           />
         </label>
-        <button onClick={() => notify('Packaging preferences saved')} className="sd-btn sd-btn-primary mt-2 text-white" style={{ background: 'var(--sd-s)' }}>Save packaging</button>
+                  <p className="mt-2 text-[10px] text-slate-500">Saved automatically — the prep hub applies this to every order.</p>
       </div>
     </div>
   )
 }
 
 export function CustomizationView() {
-  const { notify } = usePremium()
   const [profile, setProfile] = useStored<Record<string, string>>(KEYS.profile, { brand: '', tagline: '' })
   return (
     <div>
@@ -552,7 +509,7 @@ export function CustomizationView() {
         <div className="sd-card p-4">
           <label className="block"><span className="sd-label">Brand name</span><input value={profile.brand ?? ''} onChange={event => setProfile({ ...profile, brand: event.target.value })} placeholder="Your store name" className={`${input} mt-1`} /></label>
           <label className="mt-2 block"><span className="sd-label">Tagline</span><input value={profile.tagline ?? ''} onChange={event => setProfile({ ...profile, tagline: event.target.value })} placeholder="Premium essentials, delivered" className={`${input} mt-1`} /></label>
-          <button onClick={() => notify('Brand kit saved')} className="sd-btn sd-btn-primary mt-2 text-white" style={{ background: 'var(--sd-s)' }}>Save brand kit</button>
+          <p className="mt-2 text-[10px] text-slate-500">Saved automatically — the packing slip preview updates as you type.</p>
         </div>
         <div className="sd-card p-4">
           <div className="sd-label mb-2">Packing slip preview</div>
@@ -776,7 +733,16 @@ export function FulfillmentView({ tab }: { tab: 'status' | 'videos' }) {
             </div>
           ))}
         </div>
-        <button onClick={() => notify('Fulfillment report downloaded')} className="sd-btn sd-btn-ghost mt-3 !py-1.5 !text-[10.5px]">Download fulfilment report</button>
+        <button
+          onClick={() => {
+            downloadCsv('fulfilment-report.csv', [
+              ['Order', 'Product', 'Buyer', 'Supplier', 'Stage', 'Tracking'],
+              ...orders.map(order => [order.id, order.product, order.customer, order.supplier, String(order.stage), order.tracking || '—']),
+            ])
+            notify(`${orders.length} order${orders.length === 1 ? '' : 's'} exported to fulfilment-report.csv`)
+          }}
+          className="sd-btn sd-btn-ghost mt-3 !py-1.5 !text-[10.5px]"
+        >Download fulfilment report</button>
       </div>
     </div>
   )
@@ -902,7 +868,6 @@ export function ThreePLView() {
 }
 
 export function WalletView() {
-  const { notify } = usePremium()
   const [transactions] = useStored<{ id: string; label: string; at: string }[]>(KEYS.activity, [])
   return (
     <div>
@@ -912,10 +877,7 @@ export function WalletView() {
           <div className="text-[10px] uppercase tracking-[0.18em] text-white/70">Available balance</div>
           <div className="mt-1 text-3xl font-extrabold">$0.00</div>
           <div className="mt-0.5 text-[10px] text-white/60">Escrow held: $0.00</div>
-          <div className="mt-3 flex gap-1.5">
-            <button onClick={() => notify('Add funds requires a bound card — open Settings → Auto-payment Management')} className="rounded-lg bg-white/15 px-2.5 py-1.5 text-[10px] font-bold">Add funds</button>
-            <button onClick={() => notify('Withdrawal requests unlock after your first sale')} className="rounded-lg bg-white/15 px-2.5 py-1.5 text-[10px] font-bold">Withdraw</button>
-          </div>
+          <div className="mt-3 text-[9.5px] leading-snug text-white/60">Funds and payouts open once a card is bound in Settings → Billing.</div>
         </div>
         <div className="sd-card p-4"><div className="text-[10px] uppercase text-slate-400">Points</div><div className="text-2xl font-extrabold text-slate-900">0</div><div className="text-[10px] text-slate-500">Earn 1 point per $1 sourced.</div></div>
         <div className="sd-card p-4"><div className="text-[10px] uppercase text-slate-400">Coupons</div><div className="text-2xl font-extrabold text-slate-900">1</div><div className="text-[10px] text-slate-500">Welcome coupon applied at checkout.</div></div>

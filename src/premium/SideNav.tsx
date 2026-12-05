@@ -104,9 +104,9 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
 
   return (
     <>
-      {mobileOpen && <button className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" aria-label="Close sidebar" onClick={onCloseMobile} />}
+      {mobileOpen && <button className="fixed inset-0 z-[55] bg-slate-950/50 lg:hidden" aria-label="Close sidebar" onClick={onCloseMobile} />}
       <aside
-        className={`sd-sidebar ${mobileOpen ? 'fixed inset-y-0 left-0 z-50 flex' : 'hidden'} h-full shrink-0 flex-col overflow-hidden border-r border-white/10 text-white lg:flex ${rail ? 'w-[76px]' : 'w-[258px]'}`}
+        className={`sd-sidebar ${mobileOpen ? 'fixed inset-y-0 left-0 z-[60] flex' : 'hidden'} h-full max-w-[85vw] shrink-0 flex-col overflow-hidden border-r border-white/10 text-white lg:flex ${rail ? 'w-[76px]' : 'w-[258px]'}`}
         style={{ paddingTop: mobileOpen ? 0 : undefined }}
       >
         {mobileOpen && (

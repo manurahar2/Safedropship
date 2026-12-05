@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Percent, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { Percent, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { usePremium } from './context'
 import {
   DEFAULT_PRICING, applyPricing, usePricingRule, type PricingRule,
@@ -159,11 +159,9 @@ export default function PricingSettingsPanel({ compact = false }: { compact?: bo
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={() => { notify(rule.mode === 'none' ? 'Pricing rule disabled · catalogue returned to supplier pricing' : `Pricing rule applied to every product · ${fmt(priced.price)} on a ${fmt(Number(previewCost) || 0)} cost`) }}
-          className="sd-btn sd-btn-primary text-white"
-          style={{ background: 'var(--sd-s)' }}
-        ><Save className="h-3.5 w-3.5" /> Save &amp; Apply to All Products</button>
+        <span className="text-[10px] text-slate-500">
+          Changes apply to every product immediately{rule.mode === 'none' ? ' · no rule active, supplier pricing is used' : ''}
+        </span>
         <button onClick={() => { setRule(DEFAULT_PRICING); notify('Pricing rule reset to defaults') }} className="sd-btn sd-btn-ghost !text-[10.5px]">Reset</button>
       </div>
     </div>

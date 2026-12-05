@@ -103,7 +103,7 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
 
   return (
     <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm" onClick={onClose}>
-      <div className="sd-card flex max-h-[93vh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
+      <div className="sd-card flex max-h-[93dvh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -123,13 +123,13 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
 
         <div className="grid flex-1 gap-5 overflow-y-auto p-4 lg:grid-cols-[1.05fr_1fr]">
           {/* Gallery + specs */}
-          <div>
+          <div className="min-w-0">
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
               <img src={product.gallery[gallery]} alt={product.title} className="h-64 w-full object-cover" />
             </div>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex gap-2 overflow-x-auto">
               {product.gallery.slice(0, 4).map((image, index) => (
-                <button key={`${image}-${index}`} onClick={() => setGallery(index)} className={`overflow-hidden rounded-lg border-2 ${gallery === index ? 'border-[color:var(--sd-s)]' : 'border-transparent'}`}>
+                <button key={`${image}-${index}`} onClick={() => setGallery(index)} className={`shrink-0 overflow-hidden rounded-lg border-2 ${gallery === index ? 'border-[color:var(--sd-s)]' : 'border-transparent'}`}>
                   <img src={image} alt="" className="h-14 w-16 object-cover" />
                 </button>
               ))}
@@ -148,7 +148,7 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
           </div>
 
           {/* Calculators + actions */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <div className="rounded-xl border border-slate-200 p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">Marketplace profit &amp; fee calculator</div>

@@ -24,7 +24,7 @@ import TrendingGrid from './TrendingGrid'
 import StoreConnectionCenter from './StoreConnectionCenter'
 import {
   ActivityView, BrandsView, CartView, CommunityView, CustomizationView, DisputesView,
-  FactoriesView, FavoritesView, FulfillmentView, InventoryView, MyProductsView,
+  FavoritesView, FulfillmentView, InventoryView, MyProductsView,
   OrdersView, PackagingView, PrimeView, ShippingCalculatorView, SourcingView,
   StoreProductsView, StoresView, SubscribeServiceView, ThreePLView, TicketView, WalletView,
 } from './WorkspaceViews'
@@ -152,7 +152,6 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
             <TrendingGrid />
           </div>
         )
-      case 'factories': return <FactoriesView />
       case 'brands': return <BrandsView />
       case 'sourcing': return <SourcingView />
       case 'stores': return <StoresView />
@@ -193,7 +192,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
       query, setQuery, search, searchTick, openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
-      <div className="sd-shell flex h-screen flex-col overflow-hidden">
+      <div className="sd-shell flex h-dvh flex-col overflow-hidden">
         <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
         <CategoryStrip />
 
@@ -201,7 +200,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
           <SideNav rail={rail} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
 
           <main className="min-w-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-[1700px] px-3 py-4 lg:px-5">
+            <div className="mx-auto w-full max-w-[1700px] px-3 pb-20 pt-4 lg:px-5 lg:pb-4">
               {renderView()}
               {view === 'home' && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">

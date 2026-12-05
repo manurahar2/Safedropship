@@ -17,8 +17,8 @@ export default function CategoryStrip() {
   const items = [...COLLECTIONS.map(item => ({ id: item.id, label: item.label })), { id: 'all' as const, label: 'View All' }]
 
   return (
-    <div className="sticky top-[56px] z-40 border-b bg-white shadow-sm" style={{ borderColor: 'var(--sd-line)' }}>
-      <div className="mx-auto flex w-full max-w-[1700px] items-center gap-1 overflow-x-auto px-3 no-scrollbar lg:px-5">
+    <div className="relative z-40 border-b bg-white shadow-sm" style={{ borderColor: 'var(--sd-line)' }}>
+      <div className="mx-auto flex w-full max-w-[1700px] items-center gap-1 overflow-x-auto overscroll-x-contain px-3 no-scrollbar lg:px-5">
         {items.map(item => {
           const active = collection === item.id
           return (

@@ -12,8 +12,6 @@ export type PremiumStore = {
   region: string
   /** Verified Seller / Merchant ID from the 2-step connection flow. */
   sellerId?: string
-  /** `oauth` = supplier consent, `api-key` = pasted key, `connected` = seller ID. */
-  authMethod: 'oauth' | 'api-key' | 'connected'
   connectedAt: string
   lastSync?: string
 }
@@ -36,7 +34,7 @@ async function syncStore(store: PremiumStore) {
         name: store.name,
         kind: 'store',
         account: store.url || store.name,
-        method: store.authMethod === 'api-key' ? 'managed' : 'oauth',
+        method: 'managed',
         region: store.region,
         sellerId: store.sellerId ?? '',
         connectedAt: store.connectedAt,
@@ -68,7 +66,6 @@ export function useStoreConnections() {
     url: string
     region: string
     sellerId?: string
-    authMethod: PremiumStore['authMethod']
   }) => {
     const entry: PremiumStore = {
       platformId: input.platformId,
@@ -76,7 +73,6 @@ export function useStoreConnections() {
       url: input.url.trim(),
       region: input.region,
       sellerId: input.sellerId?.trim(),
-      authMethod: input.authMethod,
       connectedAt: new Date().toISOString(),
     }
     setStores(current => [...current.filter(item => item.platformId !== entry.platformId), entry])

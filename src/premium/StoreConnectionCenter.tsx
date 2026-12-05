@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, Check, CheckCircle2, KeyRound, Link2, Lock, Plug, RefreshCw,
+  ArrowLeft, ArrowRight, Check, CheckCircle2, KeyRound, Lock, Plug, RefreshCw,
   ShieldCheck, Store, Trash2, X,
 } from 'lucide-react'
 import { appById } from './appStore'
@@ -9,6 +9,9 @@ import { STORE_PLATFORMS, STORE_REGIONS, useStoreConnections, type PremiumStore 
 import TrustBadge from './TrustBadge'
 
 type Errors = Partial<Record<'name' | 'url' | 'sellerId' | 'region' | 'key' | 'code', string>>
+
+/** Step 1 values, frozen while the security code is entered. The API key is never kept. */
+type StoreDraft = { name: string; url: string; region: string; sellerId: string }
 
 function FieldError({ errors, field }: { errors: Errors; field: keyof Errors }) {
   return errors[field]
@@ -36,20 +39,18 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
   const [region, setRegion] = useState<string>('')
   const [key, setKey] = useState('')
   const [code, setCode] = useState('')
-  const [expected, setExpected] = useState('')
   const [errors, setErrors] = useState<Errors>({})
-  const [verifiedDraft, setVerifiedDraft] = useState<{ name: string; url: string; region: string; sellerId: string; key: string } | null>(null)
+  const [pending, setPending] = useState<{ draft: StoreDraft; code: string } | null>(null)
 
-  const app = appById(platform)
   const existing = stores.find(item => item.platformId === platform)
 
   const reset = () => {
-    setStep(1); setErrors({}); setCode(''); setExpected(''); setVerifiedDraft(null)
+    setStep(1); setErrors({}); setCode(''); setPending(null)
+    setName(''); setUrl(''); setSellerId(''); setRegion(''); setKey('')
   }
 
   const choosePlatform = (id: string) => {
     setPlatform(id)
-    setName(''); setUrl(''); setSellerId(''); setRegion(''); setKey('')
     reset()
   }
 
@@ -80,36 +81,27 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
   const continueToOtp = (event: React.FormEvent) => {
     event.preventDefault()
     if (!validate()) return
-    const next = newCode()
-    setExpected(next)
+    setPending({
+      draft: { name: name.trim(), url: url.trim(), region, sellerId: sellerId.trim() },
+      code: newCode(),
+    })
     setCode('')
-    setVerifiedDraft({ name: name.trim(), url: url.trim(), region, sellerId: sellerId.trim(), key: key.trim() })
     setStep(2)
     notify(`Security code sent for ${name.trim()}`)
   }
 
   const resend = () => {
-    const next = newCode()
-    setExpected(next)
+    setPending(current => current && { ...current, code: newCode() })
     setCode('')
     setErrors({})
     notify('A new 6-digit security code was generated')
   }
 
   const complete = () => {
-    if (!verifiedDraft) return
-    if (!/^\d{6}$/.test(code.trim())) { setErrors({ code: 'Enter the 6-digit security verification code.' }); return }
-    if (code.trim() !== expected) { setErrors({ code: 'That code does not match. Check the banner or resend a new code.' }); return }
-    const entry = connect({
-      platformId: platform,
-      name: verifiedDraft.name,
-      url: verifiedDraft.url,
-      region: verifiedDraft.region,
-      sellerId: verifiedDraft.sellerId,
-      authMethod: 'api-key',
-    })
-    setErrors({})
-    setName(''); setUrl(''); setSellerId(''); setRegion(''); setKey('')
+    if (!pending) return
+    if (!/^\d{6}$/.test(code)) { setErrors({ code: 'Enter the 6-digit security verification code.' }); return }
+    if (code !== pending.code) { setErrors({ code: 'That code does not match. Check the banner or resend a new code.' }); return }
+    const entry = connect({ platformId: platform, ...pending.draft })
     reset()
     notify(`${entry.name} verified and connected successfully!`)
   }
@@ -124,11 +116,11 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
     notify(`${store.name} disconnected · status back to Disconnected`)
   }
 
-  const fieldClass = (keyName: keyof Errors) => `sd-input mt-1 ${errors[keyName] ? '!border-rose-400' : ''}`
+  const fieldClass = (field: keyof Errors) => `sd-input mt-1 ${errors[field] ? '!border-rose-400' : ''}`
 
   return (
     <div className="fixed inset-0 z-[92] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm" onClick={onClose}>
-      <div className="sd-card flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
+      <div className="sd-card flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div>
             <div className="flex items-center gap-2 text-base font-bold text-slate-900"><Plug className="h-4 w-4" /> Store Connection Center</div>
@@ -209,12 +201,12 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
               <div className="space-y-2.5">
                 <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[10px] leading-snug text-emerald-800">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Credentials verified for <span className="font-bold">{verifiedDraft?.name}</span> · {verifiedDraft?.region} · {verifiedDraft?.sellerId}
+                  Credentials verified for <span className="font-bold">{pending?.draft.name}</span> · {pending?.draft.region} · {pending?.draft.sellerId}
                 </div>
 
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
                   <div className="text-[9.5px] font-bold uppercase tracking-wide text-amber-700">Test verification code</div>
-                  <div className="mt-1 font-mono text-xl font-extrabold tracking-[0.35em] text-amber-900">{expected}</div>
+                  <div className="mt-1 font-mono text-xl font-extrabold tracking-[0.35em] text-amber-900">{pending?.code}</div>
                   <div className="mt-1 text-[9.5px] text-amber-700">Enter this 6-digit code to authorize store access.</div>
                 </div>
 
@@ -252,9 +244,6 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
                   <button onClick={() => syncProducts(existing)} className="sd-btn sd-btn-ghost flex-1 !py-1.5 !text-[10.5px]"><RefreshCw className="h-3 w-3" /> Sync Products</button>
                   <button onClick={() => { disconnectStore(existing); reset() }} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px] text-rose-600"><Trash2 className="h-3 w-3" /> Disconnect Store</button>
                 </div>
-                <button onClick={() => { disconnect(existing.platformId); reset(); notify('Store disconnected · reconnect to verify again') }} className="sd-btn sd-btn-ghost w-full !py-1 !text-[10px]">
-                  <Link2 className="h-3 w-3" /> Verify a different store for {app?.name}
-                </button>
               </div>
             )}
           </div>

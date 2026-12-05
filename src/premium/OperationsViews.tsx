@@ -5,11 +5,11 @@ import {
   Truck, X, type LucideIcon,
 } from 'lucide-react'
 import { usePremium } from './context'
-import { appById, isStorePlatform } from './appStore'
+import { appById, isStorePlatform, useInstalled } from './appStore'
 import { useStoreConnections } from './storeConnections'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
-import { productByIndex, urlSearchMeta } from './catalog'
-import { applyPricing, estimateShipping, usePricingRule } from './pricing'
+import { productByIndex, slugifyQuery, urlSearchMeta } from './catalog'
+import { applyPricing, listingFor, minProfitOf, usePricingRule } from './pricing'
 import { appUrlFor } from './logins'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import { useStore } from '../data/useStore'
@@ -59,10 +59,12 @@ export function ImportListView() {
     if (!raw) { notify('Paste a supplier product URL first'); return }
     const meta = urlSearchMeta(raw)
     const title = meta?.title ?? raw
+    const id = `url-${slugifyQuery(title) || Date.now().toString(36)}`
+    if (imported.some(item => item.id === id)) { notify(`${title} is already in your Import List`); return }
     const sample = productByIndex(3)
     const priced = applyPricing({ cost: sample.cost, retail: sample.retail }, rule)
     const entry: ImportedProduct = {
-      id: `url-${Date.now()}`,
+      id,
       title,
       image: sample.image,
       cost: sample.cost,
@@ -86,26 +88,29 @@ export function ImportListView() {
   /** One specific, actionable reason per problem instead of a generic failure. */
   const pushErrors = (item: ImportedProduct, storeName: string): string[] => {
     const problems: string[] = []
-    if (stores.length === 0) problems.push('No store is connected. Go to Apps and install a store app.')
-    else if (!storeName) problems.push('Choose which store to send this product to.')
+    if (!storeName) {
+      problems.push(stores.length === 0
+        ? 'No store is connected. Install a store app to push this product.'
+        : 'Choose which store to send this product to.')
+    }
     if (item.title.trim().length < 5) problems.push('Title is too short. Use at least 5 characters.')
     // Legacy imports arrive without copy; they fall back to generated store copy.
-    const description = (item.description ?? defaultDescription(item)).trim()
-    if (description.length < 20) problems.push('Description is missing. Write at least 20 characters.')
+    if ((item.description ?? defaultDescription(item)).trim().length < 20) problems.push('Description is missing. Write at least 20 characters.')
     if (!(item.retail > 0)) {
       problems.push('Selling price is missing.')
     } else if (rule.mode !== 'none') {
       // The minimum only exists while a pricing rule is active.
-      const minProfit = Math.max(0, Number(rule.minProfit) || 0)
-      const shipped = estimateShipping(item.cost)
-      if (item.retail - item.cost - shipped < minProfit) {
-        problems.push(`Profit is below your minimum of ${fmt(minProfit)}. Raise the price to at least ${fmt(item.cost + shipped + minProfit)}.`)
+      const min = minProfitOf(rule)
+      const { profit, shipping } = listingFor(item)
+      if (profit < min) {
+        problems.push(`Profit is below your minimum of ${fmt(min)}. Raise the price to at least ${fmt(item.cost + shipping + min)}.`)
       }
     }
     return problems
   }
 
-  const pushTo = (items: ImportedProduct[], storeName: string) => {
+  /** Validates and pushes; returns false (with editor errors set) when blocked. */
+  const pushTo = (items: ImportedProduct[], storeName: string): boolean => {
     const blocked = items
       .map(item => ({ item, problems: pushErrors(item, item.store || storeName) }))
       .filter(entry => entry.problems.length > 0)
@@ -114,7 +119,7 @@ export function ImportListView() {
       setEditorId(first.item.id)
       setEditorErrors(first.problems)
       notify(`Push blocked · ${first.item.title.trim() || 'Untitled product'}: ${first.problems[0]}`)
-      return
+      return false
     }
     const ids = items.map(item => item.id)
     setImported(current => current.map(item => (
@@ -125,6 +130,7 @@ export function ImportListView() {
     setPicker(null)
     setEditorErrors([])
     notify(`${items.length} product${items.length === 1 ? '' : 's'} pushed to ${storeName} · live in My Products`)
+    return true
   }
 
   /** A push always needs a connected target; several stores open a picker. */
@@ -157,32 +163,29 @@ export function ImportListView() {
     </div>
   )
 
-  if (imported.length === 0) {
-    return (
-      <div>
-        <Head title="Import List" sub="Products staged from AliExpress, Alibaba, 1688, CJ Dropshipping, DSers and pasted product URLs. Review, reprice, then push to a connected store." />
-        {urlBar}
-        <div className="sd-card flex flex-col items-start gap-2 p-6">
-          <div className="flex items-center gap-2"><Package className="h-5 w-5 text-slate-300" /><span className="text-sm font-bold text-slate-700">Your import list is empty</span></div>
-          <p className="text-[11px] text-slate-500">Two steps to your first live product:</p>
-          <ol className="ml-4 list-decimal space-y-0.5 text-[11px] text-slate-600">
-            <li>Paste a supplier product URL above, or browse the catalogue — every import lands here first, never straight into a store.</li>
-            <li>Review the rule price, connect a store, then push the product to it.</li>
-          </ol>
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            <button onClick={() => go('products')} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Browse products</button>
-            <button onClick={() => openStoreCenter()} className="sd-btn sd-btn-ghost">Connect a store</button>
-          </div>
-        </div>
+  /* The URL bar, pricing rule and store picker stay available with an empty list. */
+  const emptyCard = (
+    <div className="sd-card flex flex-col items-start gap-2 p-6">
+      <div className="flex items-center gap-2"><Package className="h-5 w-5 text-slate-300" /><span className="text-sm font-bold text-slate-700">Your import list is empty</span></div>
+      <p className="text-[11px] text-slate-500">Two steps to your first live product:</p>
+      <ol className="ml-4 list-decimal space-y-0.5 text-[11px] text-slate-600">
+        <li>Paste a supplier product URL above, or browse the catalogue — every import lands here first, never straight into a store.</li>
+        <li>Review the price, connect a store, then push the product to it.</li>
+      </ol>
+      <div className="flex flex-wrap gap-1.5 pt-1">
+        <button onClick={() => go('products')} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Browse products</button>
+        <button onClick={() => openStoreCenter()} className="sd-btn sd-btn-ghost">Connect a store</button>
       </div>
-    )
-  }
+    </div>
+  )
 
   return (
     <div>
       <Head
         title="Import List"
-        sub="Paste a supplier URL, review the rule price, then push selected products to a connected store."
+        sub={imported.length === 0
+          ? 'Products staged from AliExpress, Alibaba, 1688, CJ Dropshipping, DSers and pasted product URLs. Review, reprice, then push to a connected store.'
+          : 'Paste a supplier URL, review the price, then push selected products to a connected store.'}
         right={
           <div className="flex flex-wrap items-center gap-1.5">
             {stores.length > 0 && (
@@ -190,90 +193,94 @@ export function ImportListView() {
                 {stores.length} store{stores.length === 1 ? '' : 's'} connected
               </span>
             )}
-            <button onClick={() => requestPush(imported.filter(item => selected.includes(item.id)))} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>
-              <ArrowUpRight className="h-3 w-3" /> PUSH TO STORE ({selected.length})
-            </button>
+            {imported.length > 0 && (
+              <button onClick={() => requestPush(imported.filter(item => selected.includes(item.id)))} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>
+                <ArrowUpRight className="h-3 w-3" /> PUSH TO STORE ({selected.length})
+              </button>
+            )}
           </div>
         }
       />
       {urlBar}
-      <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10.5px] text-slate-600">
-        <label className="flex items-center gap-1.5 font-semibold">
-          <input
-            type="checkbox"
-            checked={allSelected}
-            onChange={() => setSelected(allSelected ? [] : imported.map(item => item.id))}
-            style={{ accentColor: 'var(--sd-s)' }}
-            aria-label="Select all imported products"
-          />
-          Select All
-        </label>
-        <span>{selected.length} of {imported.length} selected</span>
-        <button onClick={() => requestPush(imported)} className="sd-btn sd-btn-ghost !py-1 !text-[10px]">Push all {imported.length}</button>
-      </div>
-      <div className="space-y-2">
-        {imported.map(item => {
-          const isPushed = pushed.includes(item.id)
-          const priced = applyPricing({ cost: item.cost, retail: item.retail }, rule)
-          const price = priced.price
-          const margin = priced.margin
-          return (
-            <div key={item.id} className="sd-card p-3">
-              <div className="flex flex-wrap items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(item.id)}
-                  onChange={() => toggleSelected(item.id)}
-                  className="mt-1 h-3.5 w-3.5 shrink-0"
-                  style={{ accentColor: 'var(--sd-s)' }}
-                  aria-label={`Select ${item.title}`}
-                />
-                <img src={item.image} alt={item.title} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[12px] font-bold text-slate-900">{item.title}</div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] font-semibold text-slate-500">
-                    <span className="rounded-full bg-slate-100 px-1.5 py-0.5">{item.supplier}</span>
-                    <span className="font-mono">{item.sku}</span>
-                    <span>Cost {fmt(item.cost)}</span>
-                    <span>· Sell {fmt(price)}</span>
-                    <span>· {margin}% margin</span>
-                    {item.store && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">{item.store}</span>}
+      {imported.length === 0 ? emptyCard : (
+        <>
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10.5px] text-slate-600">
+            <label className="flex items-center gap-1.5 font-semibold">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? [] : imported.map(item => item.id))}
+                style={{ accentColor: 'var(--sd-s)' }}
+                aria-label="Select all imported products"
+              />
+              Select All
+            </label>
+            <span>{selected.length} of {imported.length} selected</span>
+            <button onClick={() => requestPush(imported)} className="sd-btn sd-btn-ghost !py-1 !text-[10px]">Push all {imported.length}</button>
+          </div>
+          <div className="space-y-2">
+            {imported.map(item => {
+              const isPushed = pushed.includes(item.id)
+              const { price, margin } = listingFor(item)
+              return (
+                <div key={item.id} className="sd-card p-3">
+                  <div className="flex flex-wrap items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(item.id)}
+                      onChange={() => toggleSelected(item.id)}
+                      className="mt-1 h-3.5 w-3.5 shrink-0"
+                      style={{ accentColor: 'var(--sd-s)' }}
+                      aria-label={`Select ${item.title}`}
+                    />
+                    <img src={item.image} alt={item.title} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12px] font-bold text-slate-900">{item.title}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] font-semibold text-slate-500">
+                        <span className="rounded-full bg-slate-100 px-1.5 py-0.5">{item.supplier}</span>
+                        <span className="font-mono">{item.sku}</span>
+                        <span>Cost {fmt(item.cost)}</span>
+                        <span>· Sell {fmt(price)}</span>
+                        <span>· {margin}% margin</span>
+                        {item.store && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">{item.store}</span>}
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-500">
+                        {(item.description ?? '').trim() || 'No description yet — open the product and write at least 20 characters before pushing.'}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <button onClick={() => { setEditorId(item.id); setEditorErrors([]) }} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => requestPush([item])}
+                        className={`sd-btn !py-1.5 !text-[10.5px] ${isPushed ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-primary text-white'}`}
+                        style={isPushed ? undefined : { background: 'var(--sd-s)' }}
+                      >
+                        {isPushed ? <><CheckCircle2 className="h-3.5 w-3.5" /> Pushed to Store</> : <><ArrowUpRight className="h-3.5 w-3.5" /> Push to Store</>}
+                      </button>
+                      <button
+                        onClick={() => { setImported(current => current.filter(entry => entry.id !== item.id)); notify('Removed from import list') }}
+                        className="p-1.5 text-slate-400 hover:text-rose-600" aria-label={`Remove ${item.title}`}
+                      ><Trash2 className="h-4 w-4" /></button>
+                    </div>
                   </div>
-                  <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-500">
-                    {(item.description ?? '').trim() || 'No description yet — open the product and write at least 20 characters before pushing.'}
-                  </p>
+                  {isPushed && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Live in My Products → Store Products
+                      <button onClick={() => go('store-products')} className="ml-auto flex items-center gap-0.5 font-bold">Open Store Products <ChevronRight className="h-3 w-3" /></button>
+                    </div>
+                  )}
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                  <button onClick={() => { setEditorId(item.id); setEditorErrors([]) }} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => requestPush([item])}
-                    className={`sd-btn !py-1.5 !text-[10.5px] ${isPushed ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-primary text-white'}`}
-                    style={isPushed ? undefined : { background: 'var(--sd-s)' }}
-                  >
-                    {isPushed ? <><CheckCircle2 className="h-3.5 w-3.5" /> Pushed to Store</> : <><ArrowUpRight className="h-3.5 w-3.5" /> Push to Store</>}
-                  </button>
-                  <button
-                    onClick={() => { setImported(current => current.filter(entry => entry.id !== item.id)); notify('Removed from import list') }}
-                    className="p-1.5 text-slate-400 hover:text-rose-600" aria-label={`Remove ${item.title}`}
-                  ><Trash2 className="h-4 w-4" /></button>
-                </div>
-              </div>
-              {isPushed && (
-                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-700">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Live in My Products → Store Products
-                  <button onClick={() => go('store-products')} className="ml-auto flex items-center gap-0.5 font-bold">Open Store Products <ChevronRight className="h-3 w-3" /></button>
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </div>
+              )
+            })}
+          </div>
+        </>
+      )}
 
       {editorItem && (
         <div className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm" onClick={() => { setEditorId(null); setEditorErrors([]) }}>
-          <div className="sd-card max-h-[92vh] w-full max-w-xl overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
+          <div className="sd-card max-h-[92dvh] w-full max-w-xl overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
             <div className="mb-1 flex items-start justify-between gap-3">
               <div>
                 <div className="text-base font-extrabold text-slate-900">Edit product</div>
@@ -307,7 +314,7 @@ export function ImportListView() {
                 />
               </label>
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-[10.5px] text-slate-600">
-                Supplier cost {fmt(editorItem.cost)} + shipping {fmt(estimateShipping(editorItem.cost))} · from {editorItem.supplier} · {editorItem.sku}
+                Supplier cost {fmt(editorItem.cost)} + shipping {fmt(listingFor(editorItem).shipping)} · from {editorItem.supplier} · {editorItem.sku}
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block"><span className="sd-label">Selling price</span>
@@ -331,13 +338,7 @@ export function ImportListView() {
                   className="sd-btn sd-btn-ghost !text-[10.5px]"
                 ><Percent className="h-3 w-3" /> Apply pricing rule</button>
                 <button
-                  onClick={() => {
-                    const problems = pushErrors(editorItem, editorItem.store ?? '')
-                    if (problems.length > 0) { setEditorErrors(problems); return }
-                    setEditorErrors([])
-                    pushTo([editorItem], editorItem.store ?? '')
-                    setEditorId(null)
-                  }}
+                  onClick={() => { if (pushTo([editorItem], editorItem.store ?? '')) setEditorId(null) }}
                   className="sd-btn sd-btn-primary text-white"
                   style={{ background: 'var(--sd-s)' }}
                 ><ArrowUpRight className="h-3.5 w-3.5" /> Push to store</button>
@@ -352,7 +353,7 @@ export function ImportListView() {
 
       {pricingOpen && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm" onClick={() => setPricingOpen(false)}>
-          <div className="sd-card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
+          <div className="sd-card max-h-[90dvh] w-full max-w-2xl overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <div className="text-base font-extrabold text-slate-900">Set Pricing Rule</div>
@@ -421,6 +422,7 @@ export function TrackingView() {
   const [search, setSearch] = useState('')
   const [carrier, setCarrier] = useState<typeof CARRIERS[number]>('All carriers')
   const [synced, setSynced] = useStored<string>(KEYS.activity + '.trackingSync', '')
+  const [scans, setScans] = useStored<Record<string, string>>(KEYS.activity + '.trackingScans', {})
 
   const shipments = useMemo<Shipment[]>(() => {
     if (orders.length > 0) {
@@ -491,7 +493,19 @@ export function TrackingView() {
               })}
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <button onClick={() => notify(`Tracking details refreshed for ${shipment.tracking}`)} className="sd-btn sd-btn-ghost !py-1 !text-[10px]"><RefreshCw className="h-3 w-3" /> Refresh scan</button>
+              <button
+                onClick={() => {
+                  const at = new Date().toISOString()
+                  setScans(current => ({ ...current, [shipment.tracking]: at }))
+                  notify(`Scan checked for ${shipment.tracking} · recorded at ${new Date(at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`)
+                }}
+                className="sd-btn sd-btn-ghost !py-1 !text-[10px]"
+              ><RefreshCw className="h-3 w-3" /> Refresh scan</button>
+              {scans[shipment.tracking] && (
+                <span className="self-center text-[9px] text-slate-400">
+                  Scan checked {new Date(scans[shipment.tracking]).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
               <button onClick={() => go('orders')} className="sd-btn sd-btn-ghost !py-1 !text-[10px]"><ShoppingBag className="h-3 w-3" /> Open order</button>
             </div>
           </div>
@@ -546,7 +560,18 @@ export function OpenOrdersView() {
       <Head
         title="Open Orders"
         sub="Orders split by supplier. Place or fulfil every supplier order in one click without leaving the workspace."
-        right={<button onClick={() => notify(`${shown.length} orders placed with ${selected === 'All' ? 'their suppliers' : selected}`)} className="sd-btn sd-btn-primary !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}><PackageCheck className="h-3.5 w-3.5" /> Place all shown orders</button>}
+        right={(
+          <button
+            onClick={() => {
+              const pending = shown.filter(order => !placed.includes(order.id)).map(order => order.id)
+              if (pending.length === 0) { notify('Every shown order is already placed'); return }
+              setPlaced(current => [...current, ...pending])
+              notify(`${pending.length} order${pending.length === 1 ? '' : 's'} placed with ${selected === 'All' ? 'their suppliers' : selected} · blind-ship requested`)
+            }}
+            className="sd-btn sd-btn-primary !text-[10.5px] text-white"
+            style={{ background: 'var(--sd-s)' }}
+          ><PackageCheck className="h-3.5 w-3.5" /> Place all shown orders</button>
+        )}
       />
       <div className="mb-3 grid gap-2 sm:grid-cols-3 xl:grid-cols-7">
         <button
@@ -630,7 +655,8 @@ export function OpenOrdersView() {
 export function AppWorkspaceView({ appId }: { appId: string }) {
   const { notify, openStoreCenter, go, fmt } = usePremium()
   const app = appById(appId)
-  const { stores, disconnect, isConnected } = useStoreConnections()
+  const { stores, disconnect, isConnected, markSynced } = useStoreConnections()
+  const { uninstall } = useInstalled()
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
 
@@ -734,11 +760,24 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
             <div className="mb-2 text-sm font-bold text-slate-900">Quick actions</div>
             <div className="space-y-1.5">
               <button onClick={importProducts} className="sd-btn sd-btn-ghost w-full !justify-start !text-[10.5px]"><Package className="h-3.5 w-3.5" /> Import Products to Import List</button>
-              <button onClick={() => notify(`${app.name} open orders synced · 0 errors`)} className="sd-btn sd-btn-ghost w-full !justify-start !text-[10.5px]"><RefreshCw className="h-3.5 w-3.5" /> Sync Open Orders</button>
+              {storeApp && connected && (
+                <button
+                  onClick={() => {
+                    markSynced(app.id)
+                    notify(`${app.name} open orders synced · ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`)
+                  }}
+                  className="sd-btn sd-btn-ghost w-full !justify-start !text-[10.5px]"
+                ><RefreshCw className="h-3.5 w-3.5" /> Sync Open Orders</button>
+              )}
               <button
-                onClick={() => { if (connected) { disconnect(app.id); notify(`${app.name} disconnected`) } else notify(`${app.name} is not connected yet`) }}
+                onClick={() => {
+                  if (connected) disconnect(app.id)
+                  uninstall(app.id)
+                  notify(`${app.name} uninstalled · removed from your apps`)
+                  go('home')
+                }}
                 className="sd-btn w-full !justify-start border border-rose-200 bg-rose-50 !text-[10.5px] text-rose-600"
-              ><Trash2 className="h-3.5 w-3.5" /> Disconnect App</button>
+              ><Trash2 className="h-3.5 w-3.5" /> Uninstall app</button>
             </div>
           </div>
 
@@ -747,6 +786,7 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
             <div className="space-y-1.5 text-[10.5px] text-slate-600">
               <div className="flex justify-between"><span>Category</span><span className="font-semibold text-slate-800">{app.group}</span></div>
               <div className="flex justify-between"><span>Status</span><span className={`font-semibold ${connected ? 'text-emerald-700' : 'text-slate-700'}`}>{connected ? 'Authorized' : 'Installed'}</span></div>
+              <div className="flex justify-between"><span>Last order sync</span><span className="font-semibold text-slate-800">{existing?.lastSync ? new Date(existing.lastSync).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : 'Never'}</span></div>
               <div className="flex justify-between"><span>Imported products</span><span className="font-semibold text-slate-800">{imported.filter(item => item.id.startsWith(`${app.id}-`)).length}</span></div>
               <div className="flex justify-between"><span>Store revenue</span><span className="font-semibold text-slate-800">{fmt(0)}</span></div>
             </div>
