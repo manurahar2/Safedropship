@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowRight, CheckCircle2, Search, ShieldCheck, X } from 'lucide-react'
+import {
+  PremiumContext, CURRENCIES, type CurrencyCode, type Language, type PremiumUser,
+} from './context'
+import { useThemeEngine } from './theme'
+import { productById, type CollectionId, type TrendProduct } from './catalog'
+import { KEYS, useStored } from './store'
+import { apiService } from '../data/apiService'
+import { signOutUser } from '../data/authService'
+import { useStore } from '../data/useStore'
+import TopBar from './TopBar'
+import CategoryStrip from './CategoryStrip'
+import SideNav from './SideNav'
+import HomeView from './HomeView'
+import SellerCenter from './SellerCenter'
+import { AppWorkspaceView, ImportListView, OpenOrdersView, TrackingView } from './OperationsViews'
+import AppStoreModal from './AppStoreModal'
+import ProductModal from './ProductModal'
+import AuthModals from './AuthModals'
+import Footer from './Footer'
+import AiAssistant from './AiAssistant'
+import TrendingGrid from './TrendingGrid'
+import StoreConnectionCenter from './StoreConnectionCenter'
+import {
+  ActivityView, BrandsView, CartView, CommunityView, CustomizationView, DisputesView,
+  FactoriesView, FavoritesView, FulfillmentView, InventoryView, MyProductsView,
+  OrdersView, PackagingView, PrimeView, ShippingCalculatorView, SourcingView,
+  StoreProductsView, StoresView, SubscribeServiceView, ThreePLView, TicketView, WalletView,
+} from './WorkspaceViews'
+
+function accountIdFor(email: string): string {
+  let hash = 0
+  for (let index = 0; index < email.length; index += 1) hash = (hash * 31 + email.charCodeAt(index)) >>> 0
+  return `SD-${hash.toString(36).toUpperCase().padStart(8, '0').slice(0, 8)}`
+}
+
+export default function PremiumApp({ initialView = 'home' }: { initialView?: string }) {
+  const auth = useStore().auth
+  const theme = useThemeEngine()
+  const [view, setView] = useState(initialView)
+  const [rail, setRail] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [searchTick, setSearchTick] = useState(0)
+  const [collection, setCollection] = useState<CollectionId | 'all'>('all')
+  const [currency, setCurrency] = useStored<CurrencyCode>(KEYS.currency, 'USD')
+  const [language, setLanguage] = useStored<Language>(KEYS.language, 'English')
+  const [sessionUser, setSessionUser] = useState<PremiumUser | null>(null)
+  const [product, setProduct] = useState<TrendProduct | null>(null)
+  const [appStore, setAppStore] = useState<{ open: boolean; tab: 'all' | 'installed' }>({ open: false, tab: 'all' })
+  const [storeCenter, setStoreCenter] = useState<{ open: boolean; platformId?: string }>({ open: false })
+  const [authMode, setAuthMode] = useState<'login' | 'register' | null>(null)
+  const [info, setInfo] = useState<{ title: string; body: string[] } | null>(null)
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef<number | null>(null)
+
+  const notify = useCallback((message: string) => {
+    setToast(message)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3000)
+  }, [])
+
+  useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current) }, [])
+
+  useEffect(() => {
+    const openProduct = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      const found = productById(id)
+      if (found) setProduct(found)
+    }
+    const logout = () => {
+      apiService.auth.signOut()
+      setSessionUser(null)
+      void signOutUser()
+      notify('Signed out of Safe Dropship')
+    }
+    window.addEventListener('safedropship:open-product', openProduct)
+    window.addEventListener('safedropship:logout', logout)
+    return () => {
+      window.removeEventListener('safedropship:open-product', openProduct)
+      window.removeEventListener('safedropship:logout', logout)
+    }
+  }, [notify])
+
+  const user: PremiumUser | null = auth
+    ? { name: auth.name, email: auth.email, id: accountIdFor(auth.email || auth.name), role: auth.role }
+    : sessionUser
+
+  const currencyMeta = CURRENCIES.find(item => item.code === currency) ?? CURRENCIES[0]
+  const fmt = useCallback(
+    (usd: number) => `${currencyMeta.symbol}${(usd * currencyMeta.rate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    [currencyMeta],
+  )
+
+  const go = useCallback((next: string) => {
+    if (next === 'install-app') { setAppStore({ open: true, tab: 'all' }); return }
+    setView(next)
+    setMobileOpen(false)
+    window.setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 0)
+  }, [])
+
+  const openAppStore = useCallback((tab: 'all' | 'installed' = 'all') => setAppStore({ open: true, tab }), [])
+  const openStoreCenter = useCallback((platformId?: string) => setStoreCenter({ open: true, platformId }), [])
+
+  /** Global search: works from any view, then the catalogue scrolls to its results. */
+  const search = useCallback((term: string) => {
+    setQuery(term.trim())
+    setCollection('all')
+    setView('home')
+    setMobileOpen(false)
+    setSearchTick(current => current + 1)
+  }, [])
+  const openInfo = useCallback((title: string, body: string[]) => setInfo({ title, body }), [])
+  const openAuth = useCallback((mode: 'login' | 'register') => setAuthMode(mode), [])
+  const openProduct = useCallback((next: TrendProduct) => setProduct(next), [])
+
+  const signedIn = (next: PremiumUser) => {
+    apiService.auth.signIn({ name: next.name, email: next.email, role: 'seller' })
+    setSessionUser(next)
+  }
+
+  const toggleSidebar = () => {
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) setRail(current => !current)
+    else setMobileOpen(current => !current)
+  }
+
+  const collectionLabel = collection === 'all'
+    ? 'Top Trending Worldwide Products'
+    : `${collection.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' ')} Products`
+
+  const renderView = () => {
+    if (view.startsWith('app:')) return <AppWorkspaceView appId={view.slice(4)} />
+    switch (view) {
+      case 'settings': return <SellerCenter />
+      case 'import-list': return <ImportListView />
+      case 'tracking': return <TrackingView />
+      case 'open-orders': return <OpenOrdersView />
+      case 'products':
+        return (
+          <div>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h1 className="text-xl font-extrabold text-slate-900">Products</h1>
+                <p className="text-[11.5px] text-slate-500">Search every supplier feed and import a product straight to your store.</p>
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                <Search className="h-3.5 w-3.5 text-slate-400" />
+                <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Filter products" className="w-44 bg-transparent text-[11px] outline-none" />
+              </div>
+            </div>
+            <TrendingGrid />
+          </div>
+        )
+      case 'factories': return <FactoriesView />
+      case 'brands': return <BrandsView />
+      case 'sourcing': return <SourcingView />
+      case 'stores': return <StoresView />
+      case 'agents': return <CommunityView kind="agents" />
+      case 'mentors': return <CommunityView kind="mentors" />
+      case 'elites': return <CommunityView kind="elites" />
+      case 'my-products': return <MyProductsView />
+      case 'favorites': return <FavoritesView />
+      case 'store-products': return <StoreProductsView />
+      case 'inventory': return <InventoryView />
+      case 'packaging': return <PackagingView />
+      case 'customization': return <CustomizationView />
+      case 'cart': return <CartView />
+      case 'orders': return <OrdersView />
+      case 'store-orders': return <OrdersView scope="store" />
+      case 'sample-orders': return <OrdersView scope="sample" />
+      case 'wholesale-orders': return <OrdersView scope="wholesale" />
+      case 'inventory-orders': return <OrdersView scope="inventory" />
+      case 'fulfillment':
+      case 'fulfillment-status': return <FulfillmentView tab="status" />
+      case 'warehouse-videos': return <FulfillmentView tab="videos" />
+      case 'undelivered': return <OrdersView scope="undelivered" />
+      case 'disputes': return <DisputesView />
+      case 'subscribe-service': return <SubscribeServiceView />
+      case '3pl': return <ThreePLView />
+      case 'wallet': return <WalletView />
+      case 'ticket': return <TicketView />
+      case 'prime': return <PrimeView />
+      case 'shipping-calc': return <ShippingCalculatorView />
+      case 'activity': return <ActivityView />
+      default: return <HomeView />
+    }
+  }
+
+  return (
+    <PremiumContext.Provider value={{
+      notify, currency, setCurrency, language, setLanguage, fmt, view, go, collection, setCollection,
+      query, setQuery, search, searchTick, openProduct, openAppStore, openStoreCenter, openInfo, theme,
+      user, setUser: setSessionUser, openAuth,
+    }}>
+      <div className="sd-shell flex h-screen flex-col overflow-hidden">
+        <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
+        <CategoryStrip />
+
+        <div className="flex min-h-0 flex-1">
+          <SideNav rail={rail} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-[1700px] px-3 py-4 lg:px-5">
+              {renderView()}
+              {view === 'home' && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                  <span className="text-[10.5px] text-slate-600">Showing the <span className="font-bold">{collectionLabel}</span> feed{query ? ` for “${query}”` : ''} · {theme.palette.name} palette active</span>
+                  <button onClick={() => go('prime')} className="ml-auto flex items-center gap-1 text-[10.5px] font-bold text-[color:var(--sd-s)]">Unlock Prime <ArrowRight className="h-3 w-3" /></button>
+                </div>
+              )}
+            </div>
+            <Footer />
+          </main>
+        </div>
+
+        <AiAssistant />
+
+        {toast && (
+          <div className="fixed bottom-5 left-1/2 z-[100] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xl">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> {toast}
+          </div>
+        )}
+
+        {appStore.open && <AppStoreModal initialTab={appStore.tab} onClose={() => setAppStore({ open: false, tab: appStore.tab })} />}
+        {storeCenter.open && <StoreConnectionCenter initialPlatform={storeCenter.platformId} onClose={() => setStoreCenter({ open: false })} />}
+        {product && <ProductModal product={product} onClose={() => setProduct(null)} />}
+        {authMode && <AuthModals mode={authMode} onClose={() => setAuthMode(null)} onSignedIn={signedIn} />}
+
+        {info && (
+          <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-3" onClick={() => setInfo(null)}>
+            <div className="sd-card w-full max-w-lg p-5" onClick={event => event.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-base font-extrabold text-slate-900">{info.title}</h2>
+                <button onClick={() => setInfo(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="Close"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="mt-2 space-y-2">
+                {info.body.map((paragraph, index) => <p key={index} className="text-[11.5px] leading-relaxed text-slate-600">{paragraph}</p>)}
+              </div>
+              <button onClick={() => setInfo(null)} className="sd-btn sd-btn-primary mt-3 w-full text-white" style={{ background: 'var(--sd-s)' }}>Got it</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </PremiumContext.Provider>
+  )
+}
