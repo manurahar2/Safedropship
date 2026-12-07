@@ -5,12 +5,12 @@ import { useLiteMode } from '../premium/network'
  * Full-screen live backdrop, one clip per surface — the login page and the
  * dashboard never share footage, because they are saying two different things.
  *
- *  - `login` (the landing page and its sign-in dialog): two founders working on
- *    laptops in a calm café. It sells the workspace before the account exists.
- *  - `dashboard`: two sellers at a café table, one either side of a laptop,
- *    who break into a delighted laugh when the order lands. Espresso menu on
- *    the wall, coffee already on the table: unmistakably a café, not an office.
- *    Its fallback is a café table toasting, so even the spare frame cheers.
+ *  - `login` (the sign-in page every visitor lands on first): a café table that
+ *    cheers with raised glasses the moment good news arrives.
+ *  - `dashboard`: two sellers at a café table, one either side of a laptop, who
+ *    break into a delighted laugh when the order lands. Espresso menu on the
+ *    wall, coffee on the table: unmistakably a café, not an office. It is drawn
+ *    in the body pane only, so the header line above it never carries video.
  *
  * Each entry lists a fallback clip, used only when the first cannot be fetched.
  * The clip is never part of the critical path: lite mode (Save-Data, 2G/3G,
@@ -23,19 +23,28 @@ export type BackdropVariant = 'login' | 'dashboard'
 
 const CLIPS: Record<BackdropVariant, string[]> = {
   login: [
-    'https://videos.pexels.com/video-files/6684087/6684087-hd_1280_720_25fps.mp4',
-    'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/8155850/8155850-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6684099/6684099-hd_1280_720_25fps.mp4',
   ],
   dashboard: [
     'https://videos.pexels.com/video-files/6828712/6828712-hd_1280_720_25fps.mp4',
-    'https://videos.pexels.com/video-files/8155850/8155850-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
   ],
 }
 
 /** Let the page, its fonts and any first search start before the video does. */
 const START_AFTER = 1200
 
-export default function BackdropVideo({ tone = 'dark', variant = 'login' }: { tone?: 'dark' | 'light'; variant?: BackdropVariant }) {
+export default function BackdropVideo({
+  tone = 'dark',
+  variant = 'login',
+  scope = 'viewport',
+}: {
+  tone?: 'dark' | 'light'
+  variant?: BackdropVariant
+  /** `panel` clips the video to its own pane instead of the whole viewport. */
+  scope?: 'viewport' | 'panel'
+}) {
   const video = useRef<HTMLVideoElement | null>(null)
   const lite = useLiteMode()
   const [started, setStarted] = useState(false)
@@ -72,7 +81,12 @@ export default function BackdropVideo({ tone = 'dark', variant = 'login' }: { to
   }, [show])
 
   return (
-    <div className={`sd-backdrop sd-backdrop-${tone}`} aria-hidden="true" data-backdrop={variant}>
+    <div
+      className={`sd-backdrop sd-backdrop-${tone}${scope === 'panel' ? ' sd-backdrop-panel' : ''}`}
+      aria-hidden="true"
+      data-backdrop={variant}
+      data-scope={scope}
+    >
       {show && (
         <video
           key={variant}

@@ -302,6 +302,26 @@ body {
 /* The shell lets the backdrop show through; cards keep their own surface. */
 .sd-shell.sd-shell-on-video { background: transparent; }
 
+/* Dashboard: the clip is scoped to the body pane, so the Home / Dashboard
+   header line above it is never covered by video. */
+.sd-backdrop-panel { position: absolute; inset: 0; z-index: 0; }
+.sd-backdrop-light.sd-backdrop-panel video { opacity: .62; }
+.sd-backdrop-light.sd-backdrop-panel .sd-backdrop-glass {
+  background: linear-gradient(180deg, rgba(243, 245, 250, .7) 0%, rgba(243, 245, 250, .58) 45%, rgba(243, 245, 250, .76) 100%);
+  backdrop-filter: blur(5px) saturate(112%);
+  -webkit-backdrop-filter: blur(5px) saturate(112%);
+}
+/* Glassy dashboard: the pane shows the café behind the content, while every
+   card keeps enough surface to stay readable. */
+.sd-shell.sd-shell-on-video .sd-card {
+  background: rgba(255, 255, 255, .82);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+}
+.sd-shell-on-video .sd-sidebar { position: relative; z-index: 10; }
+html[data-sd-lite="true"] .sd-shell-on-video .sd-card,
+html[data-sd-lite="true"] .sd-backdrop-panel .sd-backdrop-glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
 /* ------------------------------------------------------------------
    Product photos: a light placeholder while they arrive and a small
    labelled block when they never do, so no card is ever a blank hole.

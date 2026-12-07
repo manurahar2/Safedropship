@@ -96,11 +96,14 @@ export default function AuthModal({
   initialRole = 'seller',
   initialMode = 'signin',
   nextPath = '/dashboard',
+  inline = false,
   onClose,
 }: {
   initialRole?: Role
   initialMode?: 'signin' | 'signup'
   nextPath?: string
+  /** Renders the card itself, without the overlay, for the dedicated login page. */
+  inline?: boolean
   onClose: () => void
 }) {
   const navigate = useNavigate()
@@ -215,8 +218,7 @@ export default function AuthModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={onClose}>
+  const panel = (
       <div
         className="glass-card grid max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl md:grid-cols-[0.85fr_1.15fr]"
         onClick={event => event.stopPropagation()}
@@ -268,9 +270,11 @@ export default function AuthModal({
                 {mode === 'signup' ? 'Create your account' : mode === 'login' ? 'Log in to your workspace' : 'Reset your password'}
               </h3>
             </div>
-            <button onClick={onClose} className="rounded p-1 hover:bg-white/10" aria-label="Close">
-              <X className="h-5 w-5" />
-            </button>
+            {!inline && (
+              <button onClick={onClose} className="rounded p-1 hover:bg-white/10" aria-label="Close">
+                <X className="h-5 w-5" />
+              </button>
+            )}
           </div>
 
           {mode !== 'reset' && (
@@ -461,6 +465,15 @@ export default function AuthModal({
           </div>
         </div>
       </div>
+  )
+
+  if (inline) {
+    return <div className="flex w-full items-center justify-center">{panel}</div>
+  }
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" onClick={onClose}>
+      {panel}
     </div>
   )
 }

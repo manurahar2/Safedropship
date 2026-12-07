@@ -284,15 +284,17 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
       openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
-      <BackdropVideo tone="light" variant="dashboard" />
       <div className="sd-shell sd-shell-on-video flex h-dvh flex-col overflow-hidden">
         <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
         <CategoryStrip />
 
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
+          {/* The café clip belongs to this pane only: the header and category line
+              above it stay solid, so no video is ever drawn over the nav. */}
+          <BackdropVideo tone="light" variant="dashboard" scope="panel" />
           <SideNav rail={rail} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
 
-          <main className="min-w-0 flex-1 overflow-y-auto">
+          <main className="relative z-10 min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-[1700px] px-3 pb-20 pt-4 lg:px-5 lg:pb-4">
               <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
               {view === 'home' && (

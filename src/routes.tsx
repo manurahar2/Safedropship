@@ -4,8 +4,9 @@ import RequireAuth from './components/RequireAuth'
 import SubscriptionGate from './components/SubscriptionGate'
 
 /* Every route is its own chunk: a phone on 3G opening /search downloads the
-   results page and nothing else — not the landing page, the admin console, the
+   results page and nothing else — not the login card, the admin console, the
    analytics suite or the supplier workspace. */
+const LoginPage = lazy(() => import('./pages/LoginPage'))
 const Landing = lazy(() => import('./pages/Landing'))
 const Workspace = lazy(() => import('./pages/Workspace'))
 const ProductIntelligence = lazy(() => import('./pages/ProductIntelligence'))
@@ -42,27 +43,31 @@ const discovery = (tab: 'high-demanding' | 'top-trending' | 'top-rated') => (
   </RequireAuth>
 )
 
+/* The login page is the door: every workspace route sits behind RequireAuth, so
+   a signed-out visitor can reach nothing but the sign-in card (and the password
+   reset form it links to). */
 export default function AppRoutes() {
   return (
     <Suspense fallback={<BootSplash />}>
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<LoginPage />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/welcome" element={<RequireAuth><Landing /></RequireAuth>} />
         <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
         <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
         <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
-        <Route path="/settings" element={<PremiumApp initialView="settings" />} />
+        <Route path="/settings" element={<RequireAuth><PremiumApp initialView="settings" /></RequireAuth>} />
         <Route path="/high-demanding" element={discovery('high-demanding')} />
         <Route path="/top-trending" element={discovery('top-trending')} />
         <Route path="/top-rated" element={discovery('top-rated')} />
-        <Route path="/dashboard" element={<PremiumApp />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
+        <Route path="/dashboard" element={<RequireAuth><PremiumApp /></RequireAuth>} />
+        <Route path="/search" element={<RequireAuth><SearchPage /></RequireAuth>} />
+        <Route path="/dashboard/product/:id" element={<RequireAuth><ProductIntelligence /></RequireAuth>} />
         <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
-        <Route path="/app" element={<Workspace />} />
-        <Route path="/app/pricing" element={<Workspace initialView="billing" />} />
-        <Route path="/pricing" element={<Workspace initialView="billing" />} />
+        <Route path="/app" element={<RequireAuth><Workspace /></RequireAuth>} />
+        <Route path="/app/pricing" element={<RequireAuth><Workspace initialView="billing" /></RequireAuth>} />
+        <Route path="/pricing" element={<RequireAuth><Workspace initialView="billing" /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>

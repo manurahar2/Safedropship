@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, RefreshCw, Search, Star, Store, X,
+  ArrowUpRight, Check, CheckCircle2, ChevronDown, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
 import {
   cachedSearch, claimPrefetch, fetchSupplierUrl, prefetchSearch, searchLive, trendFromSource,
   type LiveResult, type LiveSupplierName,
 } from './live'
-import { isProductUrl, type TrendProduct } from './catalog'
+import { isProductUrl, type SupplierId, type TrendProduct } from './catalog'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
 import {
   applyPricing, estimateShipping, usePricingRule, type PricedProduct,
@@ -17,7 +16,6 @@ import { useStoreConnections } from './storeConnections'
 import { pushToShopify } from './shopify'
 import { useLiteMode } from './network'
 import ProductImage from './ProductImage'
-import SupplierChips from './SupplierChips'
 
 /** After this long with no cards, the page stops waiting on a skeleton grid. */
 const SLOW_AFTER_MS = 2800
@@ -38,7 +36,7 @@ type Sort = 'default' | 'margin' | 'cost' | 'sold'
  * a supplier that cannot be read says why instead of filling the grid.
  */
 export default function SearchView() {
-  const { query, search, searchBusy, setSearchBusy, searchTick, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
+  const { query, search, searchBusy, setSearchBusy, searchTick, notify, fmt, supplierFilter, openStoreCenter, openProduct } = usePremium()
   const [term, setTerm] = useState(query)
   const [sort, setSort] = useState<Sort>('default')
   const [singleUnit, setSingleUnit] = useState(false)
@@ -51,17 +49,11 @@ export default function SearchView() {
   ))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  /* Paint from a saved answer on the first frame, then refresh underneath. */
-  const [instant, setInstant] = useState(() => Boolean(result))
   /* Slow link: stop blocking on the skeleton, keep reading in the background. */
   const [slow, setSlow] = useState(false)
   const [stalled, setStalled] = useState(false)
   const lite = useLiteMode()
   const [answered, setAnswered] = useState(0)
-  const [elapsed, setElapsed] = useState(0)
-  const startedAt = useRef(0)
-  /* How old a cached reply was, worded when it arrived rather than on render. */
-  const [ageLabel, setAgeLabel] = useState('')
   const [visible, setVisible] = useState(60)
   const [pushing, setPushing] = useState('')
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
@@ -72,7 +64,6 @@ export default function SearchView() {
   const abortRef = useRef<AbortController | null>(null)
   const slowTimer = useRef<number | null>(null)
   const budgetTimer = useRef<number | null>(null)
-  const navigate = useNavigate()
 
   /* Leaving the page stops the supplier reads instead of letting them run on. */
   useEffect(() => () => {
@@ -80,12 +71,6 @@ export default function SearchView() {
     if (slowTimer.current) window.clearTimeout(slowTimer.current)
     if (budgetTimer.current) window.clearTimeout(budgetTimer.current)
   }, [])
-
-  /* The results live on their own route, so Back returns to the page before it. */
-  const goBack = () => {
-    if (window.history.length > 1) navigate(-1)
-    else navigate('/dashboard')
-  }
 
   const supplier = (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all'
 
@@ -125,7 +110,6 @@ export default function SearchView() {
         setSearchBusy(true)
         setError('')
         setAnswered(0)
-        setElapsed(0)
         setStalled(false)
         setSlow(false)
         /* Two deadlines, neither of which blocks the page: after three seconds an
@@ -141,11 +125,9 @@ export default function SearchView() {
           if (latest.current === ticket) controller.abort()
         }, READ_BUDGET_MS)
         budgetTimer.current = budgetId
-        startedAt.current = Date.now()
         /* A saved answer for this keyword paints on the first frame; the fresh
            read replaces it when it lands, so the grid is never blank. */
         const saved = force || isProductUrl(trimmed) ? null : cachedSearch(trimmed, { supplier: only })
-        setInstant(Boolean(saved))
         if (saved) setResult(saved)
         else setResult(null)
         /* A pasted product URL is read as that exact page, not as a keyword. */
@@ -188,16 +170,12 @@ export default function SearchView() {
       .then(next => {
         if (latest.current !== ticket) return
         setResult(next)
-        setInstant(false)
-        const minutes = Math.max(0, Math.round((Date.now() - next.fetchedAt) / 60000))
-        setAgeLabel(next.cached ? (minutes < 1 ? 'just now' : `${minutes} min ago`) : '')
       })
       .catch(caught => {
         if (latest.current !== ticket) return
         /* A read cut off by its own budget keeps the cards it already painted. */
         const timedOut = controller.signal.aborted
         if (!timedOut) setResult(null)
-        setInstant(false)
         setStalled(timedOut)
         setError(timedOut ? '' : caught instanceof Error ? caught.message : 'The supplier storefronts did not answer')
       })
@@ -215,13 +193,6 @@ export default function SearchView() {
         setSearchBusy(false)
       })
   }, [absorb, setSearchBusy])
-
-  /* A ticking counter while suppliers are being read, so the wait is visible. */
-  useEffect(() => {
-    if (!loading) return
-    const timer = window.setInterval(() => setElapsed(Date.now() - startedAt.current), 100)
-    return () => window.clearInterval(timer)
-  }, [loading])
 
   /* Keep the box in step with a search submitted elsewhere, without an effect. */
   const [lastQuery, setLastQuery] = useState(query)
@@ -247,7 +218,6 @@ export default function SearchView() {
   }, [term, query, supplier])
 
   const items = result?.items ?? []
-  const statuses = result?.statuses ?? []
 
   /* Each card carries the decision, not just the supplier's price: what it
      costs landed, and what the seller's own pricing rule turns it into. */
@@ -335,25 +305,6 @@ export default function SearchView() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-[22px] font-extrabold leading-tight text-slate-900">Product Sourcing</h1>
-          <p className="text-[11.5px] text-slate-500">
-            Search a keyword or paste a supplier product URL. All twelve sources are searched live: AliExpress, Alibaba, 1688,
-            Made-in-China, Banggood, LightInTheBox and — through the public search index — DHgate, CJ, Temu, Global Sources,
-            Spocket and Zendrop.
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button onClick={goBack} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]" title="Back to the previous page">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back
-          </button>
-          <button onClick={() => openStoreCenter('shopify')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">
-            <Store className="h-3.5 w-3.5" /> My Stores
-          </button>
-        </div>
-      </div>
-
       <form
         onSubmit={event => { event.preventDefault(); search(term) }}
         className="sd-card sticky top-0 z-20 space-y-2 p-2.5"
@@ -386,85 +337,9 @@ export default function SearchView() {
             {searchBusy ? 'Searching…' : 'Search'}
           </button>
         </div>
-        <SupplierChips tone="light" />
       </form>
 
-      {/* Result head: the keyword, per-supplier reads, and what was actually read */}
-      <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12.5px] text-slate-600">
-            {query.trim()
-              ? <>Results for “<span className="font-bold text-slate-900">{query}</span>”</>
-              : 'Trending products from the live supplier feeds'}
-          </span>
-          <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 sm:inline">/search</span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-            {loading
-              ? `${items.length} products · ${answered}/12 sources · ${(elapsed / 1000).toFixed(1)}s`
-              : `${items.length} products`}
-          </span>
-          {loading && instant && (
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
-              saved results · refreshing live
-            </span>
-          )}
-          {stalled && (
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
-              read stopped at the {READ_BUDGET_SEC}s budget · showing what arrived
-            </span>
-          )}
-          {lite && (
-            <span
-              className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500"
-              title="Lite mode: the background video is off, animations are reduced and product photos are 240px thumbnails. Turn it off with Data saver in the top bar."
-            >
-              Lite mode · data saver
-            </span>
-          )}
-          {supplier !== 'all' && (
-            <button
-              type="button"
-              onClick={() => setSupplierFilter('all')}
-              className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
-            >
-              Source: {supplier} · clear
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => { setVisible(60); run(query.trim(), supplier, true) }}
-            className="sd-btn sd-btn-ghost ml-auto !py-1 !text-[11px]"
-          >
-            Refresh results
-          </button>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {statuses.map(status => (
-            <span
-              key={status.supplier}
-              title={status.message}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
-            >
-              {status.supplier} · {status.ok ? `${status.count} live` : 'not read'}
-            </span>
-          ))}
-        </div>
-        {result && !loading && (
-          <p className="mt-2 text-[11.5px] leading-snug text-slate-500">
-            {result.urlRead
-              ? `Read the page you pasted: ${result.urlRead}. The title, photo and price are copied from that listing.`
-              : result.cached
-                ? `Served from cache (${ageLabel}): ${result.pagesRead} supplier pages${result.source === 'server' ? ' read by the server proxy' : ' read by this browser'}.`
-                : result.source === 'server'
-                  ? `The server proxy read ${result.pagesRead} supplier sources for this keyword, using the public search index where a site blocks automated reads.`
-                  : `This browser read ${result.pagesRead} supplier pages on its own${result.proxyNote ? ` — the server proxy was unavailable (${result.proxyNote})` : ''}.`}
-            {' '}DHgate, CJ Dropshipping, Temu, Global Sources, Spocket and Zendrop block automated reads, so their listings come from the public search index; a row marked as a collection opens that supplier’s own keyword page. Where the product page itself still renders to a read, the card carries that page’s own price and photo; where it answers with a security check, the card says the price is not published.
-          </p>
-        )}
-      </div>
-
-      {items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
           <label htmlFor="search-sort" className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sort</label>
           <select
             id="search-sort"
@@ -477,6 +352,7 @@ export default function SearchView() {
             <option value="cost">Lowest cost</option>
             <option value="sold">Most sold</option>
           </select>
+          <SourcesMenu />
           <button
             type="button"
             onClick={() => { setSingleUnit(value => !value); setVisible(60) }}
@@ -489,8 +365,7 @@ export default function SearchView() {
           <span className="ml-auto text-[11px] text-slate-400">
             {filtered.length} of {items.length} shown · prices are suggested
           </span>
-        </div>
-      )}
+      </div>
 
       {loading && items.length === 0 && !slow && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
@@ -516,7 +391,7 @@ export default function SearchView() {
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
             {stalled
-              ? `This read used its full ${READ_BUDGET_SEC} second budget on this connection. Nothing arrived in time — press Refresh results, or open the keyword straight on a supplier site.`
+              ? `This read used its full ${READ_BUDGET_SEC} second budget on this connection. Nothing arrived in time — search the keyword again, or open it straight on a supplier site.`
               : `Slow connection: ${answered}/12 sources have reported so far. The page stays usable and each card appears the moment its supplier page lands.`}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -530,9 +405,6 @@ export default function SearchView() {
               </div>
             ))}
           </div>
-          <button onClick={() => run(query.trim(), supplier, true)} className="sd-btn sd-btn-ghost mt-3 !py-1.5 !text-[11px]">
-            <RefreshCw className="h-3 w-3" /> Refresh results
-          </button>
         </div>
       )}
 
@@ -572,12 +444,12 @@ export default function SearchView() {
           </div>
           <p className="max-w-xl text-[12px] leading-relaxed text-slate-500">
             {error
-              ? `${error}. Wait a moment and press Refresh results.`
+              ? `${error}. Try again in a moment.`
               : stalled
-                ? `No supplier page answered inside the ${READ_BUDGET_SEC} second budget on this connection. Press Refresh results to keep reading, or open the keyword on a supplier site.`
+                ? `No supplier page answered inside the ${READ_BUDGET_SEC} second budget on this connection. Search the keyword again, or open it on a supplier site.`
                 : supplier === 'Made-in-China'
-                ? `${supplier} is read by the server proxy. Choose “All suppliers” to read the other sources as well, or paste a product URL.`
-                : 'Try a shorter keyword, paste a product URL, or press Refresh results.'}
+                ? `${supplier} is read by the server proxy. Choose “All Suppliers” to read the other sources as well, or paste a product URL.`
+                : 'Try a shorter keyword or paste a product URL.'}
           </p>
         </div>
       )}
@@ -591,6 +463,86 @@ export default function SearchView() {
           >
             Show more products <ArrowUpRight className="h-4 w-4" />
           </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The ten sources the dropdown offers, in the order the seller expects them. */
+const SOURCE_OPTIONS: { id: SupplierId; label: string }[] = [
+  { id: 'AliExpress', label: 'AliExpress' },
+  { id: 'Alibaba', label: 'Alibaba' },
+  { id: '1688', label: '1688' },
+  { id: 'CJ Dropshipping', label: 'CJ Dropshipping' },
+  { id: 'Made-in-China', label: 'Made-in-China' },
+  { id: 'DHgate', label: 'DHgate' },
+  { id: 'Banggood', label: 'Banggood' },
+  { id: 'LightInTheBox', label: 'LightInTheBox' },
+  { id: 'Temu', label: 'Temu' },
+  { id: 'Global Sources', label: 'Global Sources' },
+]
+
+/**
+ * The one source picker on the results page: a quiet "Sources: All Suppliers"
+ * dropdown beside Sort, carrying nothing but the supplier list.
+ */
+function SourcesMenu() {
+  const { supplierFilter, setSupplierFilter } = usePremium()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+
+  const pick = (id: SupplierId | 'all') => { setSupplierFilter(id); setOpen(false) }
+  const label = supplierFilter === 'all' ? 'All Suppliers' : supplierFilter
+
+  return (
+    <div className="relative" ref={box}>
+      <button
+        type="button"
+        onClick={() => setOpen(value => !value)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="sd-btn sd-btn-ghost !py-1 !text-[11.5px]"
+      >
+        Sources: <span className="font-bold">{label}</span>
+        <ChevronDown className={`h-3.5 w-3.5 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Supplier sources"
+          className="sd-dropdown absolute left-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto p-1 text-slate-800"
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={supplierFilter === 'all'}
+            onClick={() => pick('all')}
+            className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11.5px] hover:bg-slate-100 ${supplierFilter === 'all' ? 'font-bold' : ''}`}
+          >
+            All Suppliers {supplierFilter === 'all' && <Check className="h-3 w-3" />}
+          </button>
+          {SOURCE_OPTIONS.map(option => (
+            <button
+              key={option.id}
+              type="button"
+              role="option"
+              aria-selected={supplierFilter === option.id}
+              onClick={() => pick(option.id)}
+              className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11.5px] hover:bg-slate-100 ${supplierFilter === option.id ? 'font-bold' : ''}`}
+            >
+              {option.label} {supplierFilter === option.id && <Check className="h-3 w-3" />}
+            </button>
+          ))}
         </div>
       )}
     </div>
