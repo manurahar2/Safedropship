@@ -112,20 +112,18 @@ export default function SearchView() {
         /* A prefetch started while the seller was typing has already asked the
            suppliers, so pressing Search follows it: what it has paints at once,
            the rest keeps arriving, and nothing is read twice. */
+        const read = () => searchLive(trimmed, { supplier: only, force, onPartial })
         const warm = force ? null : claimPrefetch(trimmed, only)
-        if (warm) {
-          warm.partials.forEach(onPartial)
-          const stop = warm.listen(onPartial)
-          return warm.result
-            .then(result => {
-              stop()
-              if (result && result.items.length > 0) return result
-              return searchLive(trimmed, { supplier: only, force, onPartial })
-            })
-            .catch(() => searchLive(trimmed, { supplier: only, force, onPartial }))
-        }
-
-        return searchLive(trimmed, { supplier: only, force, onPartial })
+        if (!warm) return read()
+        warm.partials.forEach(onPartial)
+        const stop = warm.listen(onPartial)
+        return warm.result
+          .then(result => (result && result.items.length > 0 ? result : null))
+          .catch(() => null)
+          .then(result => {
+            stop()
+            return result ?? read()
+          })
       })
       .then(next => {
         if (latest.current !== ticket) return

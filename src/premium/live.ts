@@ -114,6 +114,13 @@ function saveCache(key: string, items: TrendProduct[], source: LiveSource, pages
 }
 
 /**
+ * One name for a keyword: the saved answer, the prefetch and the live read all
+ * look a search up under this key, so none of them can miss the others' work.
+ */
+const searchKey = (term: string, supplier: SupplierId | 'all', trending = false) =>
+  `live${CACHE_VERSION}:${supplier}:${trending ? 'trending' : term.trim().toLowerCase()}`
+
+/**
  * A saved answer for a keyword, even when it is older than the TTL. The page
  * paints it on the first frame of a search and refreshes underneath, which is
  * what makes a repeat search appear instantly instead of blanking the grid.
@@ -122,7 +129,7 @@ export function cachedSearch(term: string, options: SearchOptions = {}): LiveRes
   const keyword = term.trim()
   const trending = options.trending ?? !keyword
   const supplier = options.supplier ?? 'all'
-  const entry = cache()[`live${CACHE_VERSION}:${supplier}:${trending ? 'trending' : keyword.toLowerCase()}`]
+  const entry = cache()[searchKey(keyword, supplier, trending)]
   if (!entry || entry.items.length === 0) return null
   return resultFromEntry(entry, supplier)
 }
@@ -551,7 +558,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const keyword = term.trim()
   const trending = options.trending ?? !keyword
   const supplier = options.supplier ?? 'all'
-  const cacheKey = `live${CACHE_VERSION}:${supplier}:${trending ? 'trending' : keyword.toLowerCase()}`
+  const cacheKey = searchKey(keyword, supplier, trending)
   const ttl = trending ? TTL_TRENDING : TTL_SEARCH
 
   const entry = options.force ? null : cached(cacheKey, ttl)
@@ -730,9 +737,6 @@ export type PrefetchHandle = {
 
 const prefetches = new Map<string, PrefetchJob>()
 let prefetchAbort: AbortController | null = null
-
-const searchKey = (term: string, supplier: SupplierId | 'all') =>
-  `live${CACHE_VERSION}:${supplier}:${term.trim().toLowerCase()}`
 
 /** Starts reading a keyword in the background; a no-op when it is already saved. */
 export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all'): void {
