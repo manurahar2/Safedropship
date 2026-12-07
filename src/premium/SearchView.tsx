@@ -18,9 +18,9 @@ import { useLiteMode } from './network'
 import ProductImage from './ProductImage'
 
 /** After this long with no cards, the page stops waiting on a skeleton grid. */
-const SLOW_AFTER_MS = 2800
+const SLOW_AFTER_MS = 1500
 /** Hard budget for one read: whatever arrived is what the seller sees. */
-const READ_BUDGET_MS = 20000
+const READ_BUDGET_MS = 12000
 /** The same budget in the words the page uses, so the copy cannot drift. */
 const READ_BUDGET_SEC = READ_BUDGET_MS / 1000
 
@@ -80,9 +80,20 @@ export default function SearchView() {
       const base = current?.items ?? []
       const ids = new Set(base.map(item => item.id))
       const fresh = items.filter(item => !ids.has(item.id))
-      if (fresh.length === 0) return current
+      /* A later reply for a card that is already shown (a hydrated price or the
+         real photo) updates it in place instead of being dropped, so prices fill
+         in while the rest of the grid is still arriving. */
+      const updates = new Map(items.map(item => [item.id, item]))
+      let changed = fresh.length > 0
+      const merged = base.map(item => {
+        const update = updates.get(item.id)
+        if (!update || update === item) return item
+        changed = true
+        return update
+      })
+      if (!changed) return current
       return {
-        items: [...base, ...fresh],
+        items: [...merged, ...fresh],
         statuses: current?.statuses ?? [],
         fetchedAt: Date.now(),
         source: current?.source ?? 'server',

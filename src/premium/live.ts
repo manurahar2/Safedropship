@@ -43,7 +43,7 @@ const BROWSER_PAGES = 2
  *  search is scoped to them. */
 const HYDRATE_READABLE: LiveSupplierName[] = ['Spocket', 'Zendrop']
 const HYDRATE_ORDER: LiveSupplierName[] = [...HYDRATE_READABLE, 'DHgate', 'CJ Dropshipping']
-const HYDRATE_LIMIT = 4
+const HYDRATE_LIMIT = 3
 
 /**
  * Every supplier the search reads, each through the route that answers for it:
@@ -164,7 +164,9 @@ function cached(key: string, ttl: number): CacheEntry | null {
 
 async function readPage(target: string, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 20000)
+  /* A tight budget per page: a reader that has not answered in a few seconds is
+     not going to answer in twenty, and the grid must not wait for it. */
+  const timer = window.setTimeout(() => controller.abort(), 9000)
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort)
   try {
@@ -641,9 +643,11 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   }
 
   const pageTasks: (() => Promise<void>)[] = []
-  for (const id of wanted) {
-    if (INDEX_ROUTES[id] || id === 'Made-in-China') continue
-    for (let page = 1; page <= pages; page += 1) {
+  /* The first page of every supplier is read before any second page, so breadth
+     arrives in the first seconds instead of after one supplier's deep walk. */
+  for (let page = 1; page <= pages; page += 1) {
+    for (const id of wanted) {
+      if (INDEX_ROUTES[id] || id === 'Made-in-China') continue
       pageTasks.push(async () => {
         try {
           /* The page the typing prefetch read — or is still reading — is taken
@@ -681,13 +685,13 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   /* A small pool, with a short gap: the reader drops a burst of parallel reads. */
   const tasks = [...pageTasks, ...indexTasks]
   let cursor = 0
-  await Promise.all(Array.from({ length: Math.min(3, tasks.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, async () => {
     for (;;) {
       const index = cursor
       cursor += 1
       if (index >= tasks.length) return
       if (options.signal?.aborted) return
-      if (index > 0) await new Promise(resolve => window.setTimeout(resolve, 250))
+      if (index > 0) await new Promise(resolve => window.setTimeout(resolve, 120))
       await tasks[index]()
       emitFresh()
     }

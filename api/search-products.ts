@@ -21,6 +21,7 @@ import {
   SUPPLIERS, searchSupplier,
   type SupplierId, type SupplierStatus, type SourcedProduct,
 } from './_suppliers'
+import { rankRows } from '../src/premium/relevance'
 
 type Body = {
   q?: string
@@ -102,10 +103,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   const outcomes = await Promise.all(targets.map(id => searchSupplier(id, query)))
 
+  /* The same strict relevance the dashboard applies governs the deployed search
+     too: a supplier's keyword feed also carries sponsored and “related” rows, and
+     one that belongs to neither the keyword nor its product family is dropped. */
   const results: SourcedProduct[] = []
   const seen = new Set<string>()
   for (const outcome of outcomes) {
+    const matched = new Set(rankRows(outcome.results, query).map(item => item.id))
     for (const item of outcome.results) {
+      if (!matched.has(item.id)) continue
       const dedupeKey = `${item.supplier}:${item.id}`
       if (seen.has(dedupeKey)) continue
       seen.add(dedupeKey)

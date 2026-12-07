@@ -147,7 +147,7 @@ function planFor(options: LiveSearchOptions): Job[] {
 }
 
 /** Reads one address: the site directly when allowed, the reader otherwise. */
-async function readPage(url: string, direct: boolean | undefined, timeout: number): Promise<string> {
+async function readPage(url: string, direct: boolean | undefined, timeout: number, signal?: AbortSignal): Promise<string> {
   if (direct) {
     const response = await fetchWithTimeout(url, {
       headers: {
@@ -156,6 +156,7 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
         'Accept-Language': 'en-US,en;q=0.9',
       },
       redirect: 'follow',
+      ...(signal ? { signal } : {}),
     }, timeout)
     if (!response.ok) throw new Error(`the site answered ${response.status}`)
     return await response.text()
@@ -166,10 +167,45 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
       Accept: 'text/plain',
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
     },
+    ...(signal ? { signal } : {}),
   }, timeout)
   if (response.status === 429) throw new Error('the reader is busy — press Refresh results in a minute')
   if (!response.ok) throw new Error(`the reader answered ${response.status}`)
   return await response.text()
+}
+
+/**
+ * Reads one product page the quickest way it can answer. The site's own HTML
+ * lands in a second when it answers a server at all, so it races the reader and
+ * the first reply that carries products is used; the slower read is cancelled
+ * instead of holding the grid back. A blocked site read costs nothing, while the
+ * reader has a per-minute allowance, so no quota is spent on the race.
+ */
+async function readFast(
+  supplier: LiveSupplierName,
+  url: string,
+  timeout: number,
+  directOnly = false,
+): Promise<{ text: string; rows: LiveRow[] }> {
+  if (directOnly) {
+    const text = await readPage(url, true, timeout)
+    return { text, rows: parseSupplierPage(supplier, text) }
+  }
+  const controller = new AbortController()
+  try {
+    const direct = readPage(url, true, Math.min(timeout, 3500), controller.signal)
+      .then(text => ({ text, rows: parseSupplierPage(supplier, text) }))
+      .catch(() => null)
+    const reader = readPage(url, false, timeout, controller.signal)
+      .then(text => ({ text, rows: parseSupplierPage(supplier, text) }))
+    /* The first reply with products wins; the other read is cancelled. */
+    return await Promise.race([
+      direct.then(result => (result && result.rows.length > 0 ? result : reader)),
+      reader,
+    ])
+  } finally {
+    controller.abort()
+  }
 }
 
 /** A stable id for an address the index returned, so the card keeps its identity. */
@@ -201,7 +237,7 @@ async function runIndexWave(
     .filter(name => !covered.has(name))
     .map(name => ({ name, route: INDEX_ROUTES[name] ?? FALLBACK_INDEX_ROUTES[name] }))
     .filter((target): target is { name: LiveSupplierName; route: IndexRoute } => Boolean(target.route))
-  if (targets.length === 0 || !term.trim() || Date.now() + 8000 > deadline) return []
+  if (targets.length === 0 || !term.trim() || Date.now() + 6000 > deadline) return []
 
   const hosts = targets.map(target => target.route.host)
   const query = hosts.length > 1
@@ -215,7 +251,7 @@ async function runIndexWave(
      ones it missed get their own query, a few at a time, so the allowance lasts. */
   const missed = targets.filter((_, index) => outcomes[index].rows.length === 0).slice(0, 3)
   await Promise.all(missed.map(async target => {
-    if (Date.now() + 7000 > deadline) return
+    if (Date.now() + 5000 > deadline) return
     const entries = await readIndexQuery(`site:${target.route.host} ${term}`, deadline)
     const answer = indexOutcome(target, entries, term)
     if (answer.rows.length > 0) outcomes[targets.indexOf(target)] = answer
@@ -231,9 +267,9 @@ async function readIndexQuery(query: string, deadline: number): Promise<IndexEnt
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
   ]) {
-    if (Date.now() + 6000 > deadline) break
+    if (Date.now() + 5000 > deadline) break
     try {
-      const text = await readPage(endpoint, false, 12000)
+      const text = await readPage(endpoint, false, 6000)
       entries = parseSearchIndex(text)
       if (entries.length > 0) return entries
     } catch {
@@ -303,14 +339,13 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
   for (const address of addresses) {
     /* A 429 from the free reader clears in a few seconds, so one patient retry
        recovers the page instead of reporting the supplier as unread. */
-    for (const gap of [0, 3000]) {
+    for (const gap of [0, 1200]) {
       if (Date.now() > deadline) return { supplier: job.supplier, rows: [], error: 'the search ran out of time' }
       if (gap) await new Promise(resolve => setTimeout(resolve, gap))
       try {
-        /* A site read directly either answers quickly or not at all; the reader
-           is allowed a little longer because it renders the page first. */
-        const text = await readPage(address, job.direct, job.direct ? 8000 : 12000)
-        const rows = parseSupplierPage(job.supplier, text)
+        /* A tight budget per address: the first products paint from whichever
+           route answers, and a stalled page cannot hold the whole grid back. */
+        const { text, rows } = await readFast(job.supplier, address, 7000, job.direct)
         if (rows.length > 0) return { supplier: job.supplier, rows, error: '' }
         /* Only a busy reader is worth another read: an empty answer will be the
            same next time, and the index fallback covers it instead. */
@@ -349,15 +384,15 @@ async function hydrateIndexRows(rows: LiveRow[], deadline: number, scoped?: Live
       cursor += 1
       if (index >= targets.length || outOfReads) return
       const row = targets[index]
-      for (const pause of [0, 4000]) {
+      for (const pause of [0, 1500]) {
         if (pause) {
-          if (Date.now() + pause + 4000 > deadline) return
+          if (Date.now() + pause + 3000 > deadline) return
           await new Promise(resolve => setTimeout(resolve, pause))
         }
         const left = deadline - Date.now()
-        if (left < 4000 || outOfReads) return
+        if (left < 3000 || outOfReads) return
         try {
-          const text = await readPage(row.url, false, Math.min(12000, left))
+          const text = await readPage(row.url, false, Math.min(7000, left))
           const detail = parseProductDetail(row.supplier, text)
           if (detail) filled.set(row.url, hydrateRow(row, detail))
           break
@@ -380,7 +415,7 @@ async function hydrateIndexRows(rows: LiveRow[], deadline: number, scoped?: Live
 async function runPool(
   jobs: Job[],
   deadline: number,
-  size = 6,
+  size = 8,
   onOutcome?: (outcome: Outcome) => void,
 ): Promise<Outcome[]> {
   const outcomes: Outcome[] = new Array(jobs.length)
@@ -526,9 +561,9 @@ async function readSuppliers(
 ): Promise<LiveSearchPayload> {
   const plan = planFor(options)
   const started = Date.now()
-  const deadline = started + 40_000
-  const outcomes = await runPool(plan, deadline, 6, onOutcome)
-  let items = dedupeRows(outcomes.flatMap(outcome => outcome.rows))
+  /* A hard budget for the whole read: whatever answered inside it is returned,
+     so the page never waits on the slowest supplier. */
+  const deadline = started + 20_000
 
   const term = (options.trending ?? !options.q.trim()) ? TRENDING_TERMS[0] : options.q.trim()
   const wants = (name: LiveSupplierName) => (options.supplier ?? 'all') === 'all' || options.supplier === name
@@ -537,8 +572,24 @@ async function readSuppliers(
   for (const name of Object.keys(INDEX_ROUTES) as LiveSupplierName[]) {
     if (wants(name) && !wanted.includes(name)) wanted.push(name)
   }
-  /* One index query covers every supplier that has not answered yet. */
-  const extra = await runIndexWave(term, wanted, items, deadline)
+  /* The index covers only the suppliers whose own keyword page is not being
+     read, so no product is listed twice under two ids. It runs beside the page
+     reads instead of after them: breadth arrives with the first cards rather
+     than a whole page walk later. */
+  const pageSuppliers = new Set<LiveSupplierName>(plan.map(job => job.supplier))
+  const indexWave = runIndexWave(
+    term,
+    wanted.filter(name => !pageSuppliers.has(name)),
+    [],
+    deadline,
+  )
+
+  const outcomes = await runPool(plan, deadline, 8, onOutcome)
+  let items = dedupeRows(outcomes.flatMap(outcome => outcome.rows))
+
+  /* One index query covers every supplier that has not answered yet, and it has
+     already landed while the pages were still being read. */
+  const extra = await indexWave
   if (extra.some(outcome => outcome.rows.length > 0)) {
     items = dedupeRows([...items, ...extra.flatMap(outcome => outcome.rows)])
     extra.filter(outcome => outcome.rows.length > 0).forEach(outcome => onOutcome?.(outcome))
@@ -559,7 +610,7 @@ async function readSuppliers(
      pages that still render fill that in before the reply is cached. */
   items = await hydrateIndexRows(
     items,
-    Math.min(started + 52_000, Date.now() + 14_000),
+    Math.min(deadline + 2000, Date.now() + 5000),
     options.supplier && options.supplier !== 'all' ? options.supplier : undefined,
   )
 
