@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight, ExternalLink, Flame, Package, RefreshCw, Search, SlidersHorizontal, Star, TrendingUp, Truck, X,
 } from 'lucide-react'
-import { COLLECTIONS, SUPPLIERS, type CollectionId, type SupplierId, type TrendProduct } from './catalog'
+import { CATEGORY_TERMS, COLLECTIONS, SUPPLIERS, type CollectionId, type SupplierId, type TrendProduct } from './catalog'
 import { LIVE_SUPPLIERS, searchLive, type LiveStatus } from './live'
 import { usePremium } from './context'
 import { KEYS, useStored, type ImportedProduct } from './store'
@@ -60,8 +60,9 @@ export default function TrendingGrid() {
   /* Remembers which refresh already re-read the storefronts, so it runs once. */
   const forced = useRef(0)
 
-  /* A collection chip and a keyword are both just a live keyword for the supplier. */
-  const term = query.trim() || (collection === 'all' ? '' : collectionLabel(collection))
+  /* A collection chip searches the phrase its suppliers answer, so every category
+     works for every keyword instead of sending a label like “In Demand” out. */
+  const term = query.trim() || (collection === 'all' ? '' : CATEGORY_TERMS[collection])
   /* The reply is stored with the request it answers, so a stale feed never shows. */
   const requestKey = `${supplier}|${term}|${refresh}`
   const loading = feed.key !== requestKey
@@ -158,8 +159,8 @@ export default function TrendingGrid() {
             )}
           </div>
           <p className="mt-0.5 text-[11.5px] text-slate-500">
-            Read live from AliExpress, Alibaba and Made-in-China listings
-            {query ? ` · matching “${query}”` : ''} · 1688, CJ Dropshipping and DSers open on their own sites
+            Read live from the supplier storefronts{collection === 'all' ? '' : ` for “${CATEGORY_TERMS[collection]}”`}
+            {query ? ` · matching “${query}”` : ''} · every card opens the supplier’s own page
           </p>
         </div>
         <button

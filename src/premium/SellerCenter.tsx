@@ -255,7 +255,7 @@ export default function SellerCenter() {
                   {[
                     { label: 'Plan', value: plan },
                     { label: 'Billing', value: value('billingCycle', 'Monthly') },
-                    { label: 'Stores', value: `${value('activeStores', 1)} active · ${value('inactiveStores', 0)} inactive` },
+                    { label: 'Stores', value: `${stores.length} connected · ${value('inactiveStores', 0)} inactive` },
                   ].map(item => (
                     <div key={item.label} className="rounded-lg bg-slate-50 px-3 py-2">
                       <div className="text-[9px] font-bold uppercase tracking-wide text-slate-400">{item.label}</div>

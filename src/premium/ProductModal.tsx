@@ -62,7 +62,6 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
   const favourite = favourites.includes(product.id)
   const inCart = cart.find(line => line.id === product.id)
   const alreadyImported = imported.some(item => item.id === product.id)
-  const saleBadge = product.retail > 60 ? 'Premium' : product.collections.includes('new-arrival') ? 'New Arrival' : 'In Demand'
 
   const toggleFavourite = () => {
     setFavourites(current => (current.includes(product.id) ? current.filter(id => id !== product.id) : [product.id, ...current]))
@@ -109,13 +108,15 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="sd-chip bg-slate-900 text-white">{product.marketBadge}</span>
-              <span className="sd-chip bg-amber-100 text-amber-800">{saleBadge}</span>
               <span className="sd-chip border border-slate-200 bg-white text-slate-600">{product.supplier}</span>
             </div>
             <h2 className="mt-1 text-lg font-extrabold leading-tight text-slate-900">{product.title}</h2>
             <div className="mt-0.5 flex items-center gap-3 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{product.rating}</span>
-              <span>{product.orders.toLocaleString()} orders</span>
+              {/* Only a rating or an order count the supplier published is shown. */}
+              {product.rating > 0
+                ? <span className="flex items-center gap-1"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{product.rating}</span>
+                : <span className="text-slate-400">No rating published</span>}
+              {product.orders > 0 && <span>{product.orders.toLocaleString()} orders</span>}
               <span className="font-mono">{product.supplierSku}</span>
             </div>
           </div>
@@ -254,7 +255,9 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
                 </button>
               </div>
             </div>
-            <div className="text-center text-[10px] text-slate-400">Cost {fmt(product.cost)} · Rule price {fmt(priced.price)} · Supplier retail {fmt(product.retail)}</div>
+            <div className="text-center text-[10px] text-slate-400">
+              Cost {product.cost > 0 ? fmt(product.cost) : 'not published'} · Your rule price {priced.price > 0 ? fmt(priced.price) : '—'} · Suggested retail {product.retail > 0 ? fmt(product.retail) : '—'}
+            </div>
           </div>
         </div>
       </div>

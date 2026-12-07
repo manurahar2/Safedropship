@@ -4,7 +4,7 @@ import {
   PremiumContext, CURRENCIES, type CurrencyCode, type Language, type PremiumUser,
 } from './context'
 import { useThemeEngine } from './theme'
-import { productById, type CollectionId, type SupplierId, type TrendProduct } from './catalog'
+import { type CollectionId, type SupplierId, type TrendProduct } from './catalog'
 import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
 import { apiService } from '../data/apiService'
@@ -73,7 +73,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   useEffect(() => {
     const openProduct = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
-      const found = productById(id) ?? liveProductById(id)
+      const found = liveProductById(id)
       if (found) setProduct(found)
     }
     const logout = () => {

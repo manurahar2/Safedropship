@@ -47,7 +47,7 @@ export type LiveRow = {
   collection?: boolean
 }
 
-const BLOCKED = /access denied|human verification|are you a robot|punish|captcha|interception|just a moment/i
+const BLOCKED = /access denied|human verification|security verification|are you a robot|not a robot|punish|captcha|interception|just a moment|validation\.html/i
 
 /** True when the reader answered with a login wall, captcha or an error page. */
 export function isBlocked(text: string): boolean {
@@ -110,12 +110,14 @@ export function parseAlibaba(text: string): LiveRow[] {
   }
 
   const rows: LiveRow[] = []
-  const titleRe = /^##\s+\[(.+?)\]\((https:\/\/www\.alibaba\.com\/product-detail\/[^)\s]+)\)/gm
+  /* A card title can start with its own thumbnail — `## [![Image N](photo)Title](…)`
+     — so the image form is allowed inside the link text before the title. */
+  const titleRe = /^##\s+\[((?:!\[[^\]]*\]\([^)]*\)|[^\]])*)\]\((https:\/\/www\.alibaba\.com\/product-detail\/[^)\s]+)\)/gm
   const headings = [...text.matchAll(titleRe)]
   headings.forEach((heading, index) => {
     const id = /_(\d+)\.html/.exec(heading[2])?.[1]
-    const title = decode(heading[1].replace(/\*\*/g, ''))
-    if (!id || title.length < 6 || title.startsWith('![') || /^https?:/i.test(title)) return
+    const title = decode(heading[1].replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\*\*/g, ''))
+    if (!id || title.length < 6 || /^https?:/i.test(title)) return
     const start = heading.index ?? 0
     const end = headings[index + 1]?.index ?? text.length
     const block = text.slice(start, Math.min(end, start + 1600))
@@ -417,7 +419,9 @@ export function parseSearchIndex(text: string): IndexEntry[] {
  * domain to ask the public index about, the product path its listings use, and the
  * keyword page to fall back to when no single product is indexed.
  */
-export const INDEX_ROUTES: Partial<Record<LiveSupplierName, { host: string; product: RegExp; keyword: RegExp }>> = {
+export type IndexRoute = { host: string; product: RegExp; keyword: RegExp }
+
+export const INDEX_ROUTES: Partial<Record<LiveSupplierName, IndexRoute>> = {
   DHgate: {
     host: 'dhgate.com',
     product: /dhgate\.com\/product\/[^/?#"' ]+/i,
@@ -447,6 +451,140 @@ export const INDEX_ROUTES: Partial<Record<LiveSupplierName, { host: string; prod
     host: 'zendrop.com',
     product: /zendrop\.com\/product\/\d+/i,
     keyword: /zendrop\.com\/(winning-products|catalog|trending-products)/i,
+  },
+}
+
+/* ------------------------------------------------------- product page detail */
+
+/** The price and photo one supplier product page publishes, for a row the index
+ *  returned with neither. */
+export type PageDetail = { title: string; image: string; price: number }
+
+const SHOP_PREFIX = /^(?:Spocket\s*\|\s*Dropship\s*\|\s*|Dropship\s+)/i
+
+/** Where each supplier keeps its own product photos, so a page's chrome is not
+ *  mistaken for its product picture. */
+const PHOTO_HOST: Partial<Record<LiveSupplierName, RegExp>> = {
+  Spocket: /(^|\.)spocket\.co$/i,
+  Zendrop: /(^|\.)zendrop\.com$/i,
+  DHgate: /(^|\.)dhgate\.com$/i,
+  'CJ Dropshipping': /(^|\.)cjdropshipping\.com$/i,
+}
+
+/**
+ * Reads the title, the photo and the price of one product page the public index
+ * returned. Spocket and Zendrop still render their product page to an automated
+ * read; DHgate and CJ answer with a security check, which returns null so their
+ * cards keep saying the price is not published instead of showing a guess.
+ */
+export function parseProductDetail(supplier: LiveSupplierName, text: string): PageDetail | null {
+  if (isBlocked(text)) return null
+
+  const title = decode(
+    (/^Title:\s*(.+)$/m.exec(text)?.[1] ?? /^#\s+(.+)$/m.exec(text)?.[1] ?? '')
+      .replace(SHOP_PREFIX, '')
+      .replace(/\s+[-|–]\s+(DHgate|Spocket|Zendrop|CJ Dropshipping)\s*$/i, ''),
+  )
+
+  const photos = [...text.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/g)]
+    .map(match => match[1])
+    .filter(url => /\.(?:jpe?g|png|webp)(?:\?|$)/i.test(url))
+    .filter(url => !/favicon|\/logo|logo\.|\/flags?\/|sprite|avatar|review|icon|payment|badge|pixel/i.test(url))
+  const owner = PHOTO_HOST[supplier]
+  const onOwnerSite = owner
+    ? photos.filter(url => {
+        try { return owner.test(new URL(url).hostname) } catch { return false }
+      })
+    : []
+
+  /* Zendrop prints the supplier cost under a label and the shipping cost a few
+     lines later, so the label wins and the plain list is only the fallback. */
+  const labelled = supplier === 'Zendrop' ? /Product\s*cost\s*\$?\s*([\d,.]+)/i.exec(text)?.[1] : undefined
+  const dollars = [...text.matchAll(/\$\s?([\d][\d,]*(?:\.\d{1,2})?)/g)]
+    .map(match => money(match[1]))
+    .filter(value => value > 0)
+
+  const detail: PageDetail = {
+    title,
+    image: onOwnerSite[0] ?? photos[0] ?? '',
+    price: money(labelled) || dollars[0] || 0,
+  }
+  return detail.title || detail.image || detail.price ? detail : null
+}
+
+/**
+ * Which rows to read a product page for, taken one per supplier per round, so two
+ * readable suppliers each get a finished card instead of the first supplier using
+ * the whole budget.
+ */
+export function hydrationTargets(rows: LiveRow[], suppliers: LiveSupplierName[], limit: number): LiveRow[] {
+  const groups = suppliers.map(supplier => rows.filter(row =>
+    row.supplier === supplier && !row.collection && (!row.price || !row.image)))
+  const targets: LiveRow[] = []
+  for (let round = 0; targets.length < limit; round += 1) {
+    let added = false
+    for (const group of groups) {
+      const row = group[round]
+      if (!row) continue
+      targets.push(row)
+      added = true
+      if (targets.length >= limit) break
+    }
+    if (!added) break
+  }
+  return targets
+}
+
+/**
+ * Fills a row from its own product page. Everything the page publishes is copied;
+ * a field it does not publish keeps what the index already gave, and a longer page
+ * title replaces the truncated one the index returned.
+ */
+export function hydrateRow(row: LiveRow, detail: PageDetail | null): LiveRow {
+  if (!detail) return row
+  return {
+    ...row,
+    title: detail.title.length > row.title.length + 3 ? detail.title : row.title,
+    image: detail.image || row.image,
+    price: detail.price || row.price,
+  }
+}
+
+/**
+ * Where the suppliers that normally answer are found when their own keyword page
+ * returns nothing for an ordinary keyword: the index is asked about the same
+ * domain, so the supplier still lists its real product pages instead of nothing.
+ */
+export const FALLBACK_INDEX_ROUTES: Partial<Record<LiveSupplierName, IndexRoute>> = {
+  AliExpress: {
+    host: 'aliexpress.com',
+    product: /aliexpress\.(?:us|com)\/item\/\d+\.html/i,
+    keyword: /aliexpress\.(?:us|com)\/w\//i,
+  },
+  Alibaba: {
+    host: 'alibaba.com',
+    product: /alibaba\.com\/product-detail\//i,
+    keyword: /alibaba\.com\/(?:trade\/search|showroom)/i,
+  },
+  '1688': {
+    host: '1688.com',
+    product: /detail\.1688\.com\/offer\/\d+\.html/i,
+    keyword: /1688\.com\/(?:en\/product-search|chanpin)/i,
+  },
+  Banggood: {
+    host: 'banggood.com',
+    product: /banggood\.com\/[^?#\s]*-p-\d+\.html/i,
+    keyword: /banggood\.com\/search\//i,
+  },
+  LightInTheBox: {
+    host: 'lightinthebox.com',
+    product: /lightinthebox\.com\/en\/p\/[^?#\s]+_p\d+\.html/i,
+    keyword: /lightinthebox\.com\/search/i,
+  },
+  'Made-in-China': {
+    host: 'made-in-china.com',
+    product: /made-in-china\.com\/product\//i,
+    keyword: /made-in-china\.com\//i,
   },
 }
 

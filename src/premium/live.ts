@@ -19,8 +19,8 @@ import { getStored, setStored, KEYS } from './store'
 import { estimateShipping, PLATFORM_FEE_RATE } from './pricing'
 import type { SupplierId, TrendProduct } from './catalog'
 import {
-  decode, dedupeRows, INDEX_ROUTES, indexRowTitle, isBlocked, money, parseSearchIndex, parseSupplierPage,
-  supplierForUrl, tidyIndexTitle,
+  decode, dedupeRows, hydrateRow, hydrationTargets, INDEX_ROUTES, indexRowTitle, isBlocked, money, parseProductDetail,
+  parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
   type LiveRow, type LiveSupplierName,
 } from '../../api/_liveParse'
 
@@ -31,11 +31,18 @@ const CACHE_KEY = `${KEYS.settings}.liveSearch`
 const TTL_SEARCH = 15 * 60 * 1000
 const TTL_TRENDING = 60 * 60 * 1000
 /* Bumped whenever the parsers change, so an old snapshot is never replayed. */
-const CACHE_VERSION = 14
+const CACHE_VERSION = 15
 const PLACEHOLDER = '/products/packaging-open.jpg'
 /** AliExpress pages the browser fallback reads; the reader's per-minute cap makes
  *  more than a few pointless. The proxy reads its own pages. */
-const BROWSER_PAGES = 3
+const BROWSER_PAGES = 2
+/** Suppliers whose product page this reader can render, in the order to try them, and
+ *  how many pages one search may read so the fallback stays inside the reader's cap.
+ *  DHgate and CJ answer with a security check, so they are only tried when the
+ *  search is scoped to them. */
+const HYDRATE_READABLE: LiveSupplierName[] = ['Spocket', 'Zendrop']
+const HYDRATE_ORDER: LiveSupplierName[] = [...HYDRATE_READABLE, 'DHgate', 'CJ Dropshipping']
+const HYDRATE_LIMIT = 4
 
 /**
  * Every supplier the search reads, each through the route that answers for it:
@@ -115,7 +122,7 @@ function cached(key: string, ttl: number): CacheEntry | null {
 
 async function readPage(target: string, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 30000)
+  const timer = window.setTimeout(() => controller.abort(), 20000)
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort)
   try {
@@ -278,6 +285,39 @@ async function readIndexPages(
     }
   }
   return { rows: [], collections: false, error: lastError || 'the public index did not answer' }
+}
+
+/**
+ * Reads the product pages behind the rows the index returned, so a card shows the
+ * page's own price and photo instead of the placeholder. A page that answers with a
+ * security check leaves its row exactly as the index returned it.
+ */
+async function hydrateIndexRows(rows: Row[], signal?: AbortSignal, scoped?: LiveSupplierName): Promise<Row[]> {
+  const targets = hydrationTargets(rows, scoped ? HYDRATE_ORDER : HYDRATE_READABLE, HYDRATE_LIMIT)
+  if (targets.length === 0) return rows
+
+  const filled = new Map<string, Row>()
+  /* Once the reader is out of allowance every further read fails, so stop. */
+  let outOfReads = false
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(2, targets.length) }, async () => {
+    for (;;) {
+      const index = cursor
+      cursor += 1
+      if (index >= targets.length || outOfReads || signal?.aborted) return
+      const row = targets[index]
+      try {
+        const text = await readPage(row.url, signal)
+        const detail = parseProductDetail(row.supplier, text)
+        if (detail) filled.set(row.url, hydrateRow(row, detail))
+      } catch (error) {
+        if (signal?.aborted) throw error
+        if (/busy|429/i.test(error instanceof Error ? error.message : '')) outOfReads = true
+        /* Keep the index row: the page did not answer, so nothing is invented. */
+      }
+    }
+  }))
+  return filled.size === 0 ? rows : rows.map(row => filled.get(row.url) ?? row)
 }
 
 type SearchOptions = {
@@ -470,6 +510,13 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
       /* Keep the empty result rather than hiding why nothing was read. */
     }
   }
+
+  /* The index knows where each listing lives but not what it costs, so the product
+     pages that still render fill in their own price and photo. */
+  const scoped = supplier !== 'all' && (HYDRATE_ORDER as string[]).includes(supplier)
+    ? supplier as LiveSupplierName
+    : undefined
+  rows = await hydrateIndexRows(rows, options.signal, scoped)
 
   const items = rows.map(toTrendProduct)
   const pagesRead = readings.filter(reading => reading.rows.length > 0).length

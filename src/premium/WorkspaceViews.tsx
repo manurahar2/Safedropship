@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import {
   Boxes, Check, CheckCircle2, ClipboardList, Crown, Handshake, Heart,
-  History, Layers, Package, PackageCheck, Paintbrush, Play, Plus, Scale, Send, ShieldCheck,
+  History, Layers, Package, PackageCheck, Paintbrush, Play, Scale, Send, ShieldCheck,
   ShoppingCart, Store, Ticket as TicketIcon, Trash2, Truck, Wallet,
 } from 'lucide-react'
 import { usePremium } from './context'
 import { apiService } from '../data/apiService'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored, type CartLine, type ImportedProduct } from './store'
-import { productById, marginPercent } from './catalog'
+import { marginPercent } from './catalog'
 import { liveProductById, useLiveFeed } from './live'
 import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { useStoreConnections } from './storeConnections'
@@ -21,7 +21,7 @@ import { downloadCsv } from './csv'
 const input = 'sd-input'
 
 /** A saved favourite or cart line resolves to the live product it was read from. */
-const resolveProduct = (id: string) => productById(id) ?? liveProductById(id)
+const resolveProduct = (id: string) => liveProductById(id)
 
 function Head({ title, sub, right }: { title: string; sub: string; right?: React.ReactNode }) {
   return (
@@ -56,48 +56,14 @@ function useActivity() {
 /* Sourcing                                                            */
 /* ------------------------------------------------------------------ */
 
-const BRANDS = [
-  { name: 'VoltTech', niche: 'Charging & power', region: 'China · global', skus: 214, royalty: '6%', moq: 50 },
-  { name: 'HomeEase', niche: 'Kitchen & storage', region: 'China · EU', skus: 388, royalty: '5%', moq: 30 },
-  { name: 'K-Beauty Lab', niche: 'Skincare', region: 'South Korea', skus: 96, royalty: '8%', moq: 40 },
-  { name: 'Nordic Nest', niche: 'Home decor', region: 'Germany', skus: 142, royalty: '7%', moq: 25 },
-  { name: 'TrailForge', niche: 'Outdoor gear', region: 'USA', skus: 178, royalty: '6%', moq: 60 },
-  { name: 'Sakura Home', niche: 'Small appliances', region: 'Japan', skus: 84, royalty: '9%', moq: 20 },
-]
-
 export function BrandsView() {
-  const { notify } = usePremium()
-  const { log } = useActivity()
-  const [requested, setRequested] = useStored<string[]>('safedropship.premium.licenceRequests', [])
-  const request = (name: string) => {
-    const already = requested.includes(name)
-    setRequested(current => (already ? current.filter(item => item !== name) : [...current, name]))
-    log(already ? `${name} licence request withdrawn` : `${name} licence requested`)
-    notify(already ? `${name} licence request withdrawn` : `${name} licence request recorded`)
-  }
   return (
     <div>
       <Head title="Brands & Private Label" sub="License a ready brand or launch your own with ODM tooling, packaging design and blind-labelled cartons." />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {BRANDS.map(brand => (
-          <div key={brand.name} className="sd-card flex flex-col p-3.5">
-            <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg text-[10px] font-bold text-white" style={{ background: 'var(--sd-s)' }}>{brand.name.slice(0, 2).toUpperCase()}</span>
-            <div className="text-[12.5px] font-bold text-slate-900">{brand.name}</div>
-            <div className="text-[10px] text-slate-500">{brand.niche} · {brand.region}</div>
-            <div className="mt-2 space-y-1 text-[10px]">
-              <div className="flex justify-between"><span className="text-slate-400">SKUs</span><span className="font-semibold">{brand.skus}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Royalty</span><span className="font-semibold">{brand.royalty}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">MOQ</span><span className="font-semibold">{brand.moq} pcs</span></div>
-            </div>
-            <button
-              onClick={() => request(brand.name)}
-              className={`sd-btn mt-3 w-full ${requested.includes(brand.name) ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-ghost'}`}
-            >
-              {requested.includes(brand.name) ? <><Check className="h-3.5 w-3.5" /> Licence requested</> : 'Request licence'}
-            </button>
-          </div>
-        ))}
-      </div>
+      <Empty
+        title="No brand licences listed yet"
+        sub="A brand is listed here only once the factory behind it confirms rights, royalty and MOQ in writing. Nothing on this page is a sample brand — ask your sourcing agent for a private-label brief in the meantime."
+      />
     </div>
   )
 }
@@ -136,17 +102,12 @@ export function SourcingView() {
             <button onClick={submit} className="sd-btn sd-btn-primary w-full text-white" style={{ background: 'var(--sd-s)' }}><Send className="h-3.5 w-3.5" /> Submit RFQ with Escrow</button>
           </div>
         </div>
-        <div className="sd-card p-4">
+        <div className="sd-card flex flex-col p-4">
           <div className="mb-2 text-sm font-bold text-slate-900">Tiered factory pricing</div>
-          <table className="w-full text-[11px]">
-            <thead><tr className="text-left text-slate-400"><th className="py-1.5">Quantity</th><th className="py-1.5">Unit price</th><th className="py-1.5">Savings</th></tr></thead>
-            <tbody>
-              {[['100 – 499', '$6.20', '—'], ['500 – 1,999', '$5.40', '13%'], ['2,000 – 9,999', '$4.80', '23%'], ['10,000+', '$4.10', '34%']].map(row => (
-                <tr key={row[0]} className="border-t border-slate-100"><td className="py-1.5">{row[0]}</td><td className="py-1.5 font-semibold">{row[1]}</td><td className="py-1.5 text-emerald-600">{row[2]}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-3 flex items-center gap-1.5 text-[10px] text-slate-500"><ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Funds held in escrow until delivery is confirmed.</div>
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            A factory’s tier prices appear here once it answers your RFQ. They are that factory’s own quote — we never fill in an example price.
+          </p>
+          <div className="mt-auto flex items-center gap-1.5 pt-3 text-[10px] text-slate-500"><ShieldCheck className="h-3.5 w-3.5 text-emerald-500" /> Funds held in escrow until delivery is confirmed.</div>
         </div>
       </div>
 
@@ -242,72 +203,22 @@ export function StoresView() {
 /* Community                                                           */
 /* ------------------------------------------------------------------ */
 
-const PEOPLE: Record<string, { name: string; title: string; bio: string; tags: string[]; price: string }[]> = {
-  agents: [
-    { name: 'Lina Zhou', title: 'Senior Sourcing Agent', bio: 'Nine years negotiating 1688 factory pricing for home and beauty brands.', tags: ['Quality Audit', 'Order Management'], price: 'Free' },
-    { name: 'Arjun Mehta', title: 'Mid-Level Sourcing Agent', bio: 'Private-label apparel supply chains with verified Tiruppur mills.', tags: ['Private Label', 'Negotiation'], price: '$500.00' },
-    { name: 'Sofia Rossi', title: 'Senior Sourcing Agent', bio: 'EU customs and packaging compliance, CE documents and blind repack audits.', tags: ['EU Compliance', 'Custom Packaging'], price: '$500.00' },
-    { name: 'Kenji Sato', title: 'Mid-Level Sourcing Agent', bio: 'Japan market entry, small appliance sourcing and JCT documentation.', tags: ['Japan Market', 'Fulfillment'], price: '$320.00' },
-  ],
-  mentors: [
-    { name: 'Maya Okafor', title: '8-figure Shopify mentor', bio: 'Scaled three beauty brands past $10M using blind-shipped bundles.', tags: ['Scaling', 'Paid Ads'], price: 'Elite only' },
-    { name: 'Daniel Kim', title: 'Amazon compliance mentor', bio: 'Account reinstatement and policy-safe listing reviews.', tags: ['Compliance', 'Amazon'], price: 'Prime' },
-    { name: 'Priya Shah', title: 'Sourcing mentor', bio: 'Factory negotiation and quality control systems for apparel.', tags: ['Sourcing', 'QC'], price: 'Free' },
-  ],
-  elites: [
-    { name: 'Elite Circle · Home', title: 'Top 1% home-goods sellers', bio: 'Private deal flow, early supplier drops and group buying power.', tags: ['Group Buying', 'Deal Flow'], price: 'Invite' },
-    { name: 'Elite Circle · Beauty', title: 'Top beauty operators', bio: 'Weekly teardown of winning creatives and supplier swaps.', tags: ['Creatives', 'Sourcing'], price: 'Invite' },
-    { name: 'Elite Circle · Electronics', title: 'Gadget scaling group', bio: 'Certification help, battery shipping lanes and margin benchmarks.', tags: ['Certification', 'Logistics'], price: 'Invite' },
-  ],
-}
-
 export function CommunityView({ kind }: { kind: 'agents' | 'mentors' | 'elites' }) {
-  const { notify, openInfo } = usePremium()
-  const [following, setFollowing] = useStored<string[]>(KEYS.following, [])
-  const [, setTickets] = useStored<{ id: string; subject: string; category: string; message: string; status: string; at: string }[]>(KEYS.tickets, [])
-  const people = PEOPLE[kind]
   const titles = { agents: 'Sourcing Agents', mentors: 'Mentors', elites: 'Elite Circles' }
-
-  const follow = (name: string) => {
-    setFollowing(current => current.includes(name) ? current.filter(item => item !== name) : [name, ...current])
-    notify(following.includes(name) ? `Unfollowed ${name}` : `Following ${name}`)
-  }
-
   return (
     <div>
-      <Head title={titles[kind]} sub={kind === 'agents' ? 'Dedicated sourcing agents who negotiate factory pricing, audit quality and manage orders for you.' : kind === 'mentors' ? 'Operators who have scaled real stores and coach you through compliance, ads and sourcing.' : 'Private circles for top-performing sellers: early drops, group buying and creative teardowns.'} />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {people.map(person => (
-          <div key={person.name} className="sd-card flex flex-col p-3.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: 'var(--sd-p)' }}>{person.name.split(' ').map(part => part[0]).join('')}</span>
-              <div className="min-w-0">
-                <div className="truncate text-[12px] font-bold text-slate-900">{person.name}</div>
-                <div className="text-[9.5px] text-slate-500">{person.title}</div>
-              </div>
-              <span className="ml-auto rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700">{person.price}</span>
-            </div>
-            <p className="mt-2 flex-1 text-[10.5px] leading-relaxed text-slate-500">{person.bio}</p>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {person.tags.map(tag => <span key={tag} className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[8.5px] font-semibold text-slate-600">{tag}</span>)}
-            </div>
-            <div className="mt-3 flex gap-1.5">
-              <button onClick={() => follow(person.name)} className={`sd-btn flex-1 ${following.includes(person.name) ? 'sd-btn-accent' : 'sd-btn-ghost'}`}>
-                {following.includes(person.name) ? <><Check className="h-3.5 w-3.5" /> Following</> : <><Plus className="h-3.5 w-3.5" /> Follow</>}
-              </button>
-              <button
-                onClick={() => {
-                  setTickets(current => [{ id: `TK-${Date.now().toString(36).toUpperCase()}`, subject: `Introduction request · ${person.name}`, category: titles[kind], message: `I would like an introduction to ${person.name}.`, status: 'Open', at: new Date().toISOString() }, ...current])
-                  openInfo('Introduction requested', [`Your request to connect with ${person.name} was sent.`, 'Expect a reply in your Ticket centre within one business day.'])
-                }}
-                className="sd-btn sd-btn-primary flex-1 text-white" style={{ background: 'var(--sd-s)' }}
-              >
-                <Handshake className="h-3.5 w-3.5" /> Connect
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <Head
+        title={titles[kind]}
+        sub={kind === 'agents'
+          ? 'Dedicated sourcing agents who negotiate factory pricing, audit quality and manage orders for you.'
+          : kind === 'mentors'
+            ? 'Operators who have scaled real stores and coach you through compliance, ads and sourcing.'
+            : 'Private circles for top-performing sellers: early drops, group buying and creative teardowns.'}
+      />
+      <Empty
+        title={`No ${titles[kind].toLowerCase()} listed yet`}
+        sub="People appear here only after they are onboarded with a real profile and their own terms. Nothing on this page is a sample person or a placeholder fee."
+      />
     </div>
   )
 }
@@ -322,6 +233,7 @@ export function MyProductsView() {
   const [favourites] = useStored<string[]>(KEYS.favourites, [])
   const [cart] = useStored<CartLine[]>(KEYS.cart, [])
   const [apps] = useStored<string[]>(KEYS.apps, [])
+  const [following] = useStored<string[]>(KEYS.following, [])
   const cards = [
     { title: 'Favorite Products', value: favourites.length, note: 'Saved from the trending feed', icon: Heart, target: 'favorites', tone: '#DC2626' },
     { title: 'Store Products', value: imported.length, note: 'Imported to Amazon / Shopify / eBay', icon: Store, target: 'store-products', tone: '#059669' },
@@ -330,7 +242,7 @@ export function MyProductsView() {
     { title: 'Customization', value: 'Brand kit', note: 'Store name, tagline and inserts', icon: Paintbrush, target: 'customization', tone: '#D97706' },
     { title: 'Cart & Checkout', value: `${cart.reduce((sum, line) => sum + line.qty, 0)} units`, note: 'Basket ready for blind dispatch', icon: ShoppingCart, target: 'cart', tone: '#0EA5E9' },
     { title: 'Installed Apps', value: apps.length, note: 'Connected marketplaces and tools', icon: PackageCheck, target: 'install-app', tone: '#0891B2' },
-    { title: 'Sourcing Agents', value: '4', note: 'Dedicated negotiation and QC', icon: Handshake, target: 'agents', tone: '#4F46E5' },
+    { title: 'Following', value: String(following.length), note: 'Agents, mentors and circles you follow', icon: Handshake, target: 'agents', tone: '#4F46E5' },
   ]
   return (
     <div>
@@ -441,13 +353,15 @@ export function InventoryView() {
       {imported.length === 0 ? <Empty title="Inventory is empty" sub="Import products to start tracking stock and restock alerts." /> : (
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {imported.map(item => {
-            const qty = stock[item.id] ?? 12
+            const qty = stock[item.id] ?? 0
             return (
               <div key={item.id} className="sd-card flex items-center gap-2.5 p-3">
                 <img src={item.image} alt="" className="h-11 w-11 rounded-lg object-cover" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[11px] font-semibold text-slate-800">{item.title}</div>
-                  <div className={`text-[9.5px] ${qty < 5 ? 'text-amber-600' : 'text-slate-500'}`}>{qty < 5 ? 'Below buffer · paused' : 'Healthy stock'}</div>
+                  <div className={`text-[9.5px] ${qty === 0 ? 'text-slate-400' : qty < 5 ? 'text-amber-600' : 'text-slate-500'}`}>
+                    {qty === 0 ? 'No stock recorded' : qty < 5 ? 'Below buffer · paused' : 'Healthy stock'}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1">
                   <button onClick={() => setStock({ ...stock, [item.id]: Math.max(0, qty - 1) })} className="h-6 w-6 rounded border border-slate-200 text-xs">−</button>
@@ -593,11 +507,6 @@ export function CartView() {
 }
 
 const STAGE_LABELS = ['Awaiting supplier', 'At prep warehouse', 'Dispatched · tracking verified', 'Delivered']
-const SEEDED_ACTIVITY = [
-  { id: 'seed-1', label: 'Account created · Safe Dropship workspace ready' },
-  { id: 'seed-2', label: 'Zero Account Risk protection enabled' },
-]
-
 export function OrdersView({ scope = 'all' }: { scope?: 'all' | 'store' | 'sample' | 'wholesale' | 'inventory' | 'undelivered' }) {
   const { notify, fmt } = usePremium()
   const { orders } = useStore()
@@ -1065,17 +974,19 @@ export function ShippingCalculatorView() {
 export function ActivityView() {
   const { activity } = useActivity()
   const { go } = usePremium()
-  const seeded = SEEDED_ACTIVITY.map(item => ({ ...item, at: '' }))
-  const list = activity.length > 0 ? activity : seeded
+  const list = activity
   return (
     <div>
       <Head title="Recent Activity" sub="Everything that happened on your account, newest first." right={<button onClick={() => go('home')} className="sd-btn sd-btn-ghost">Back to dashboard</button>} />
       <div className="sd-card divide-y divide-slate-100">
+        {list.length === 0 && (
+          <div className="p-3 text-[11px] text-slate-500">No activity yet. Sourcing, imports, RFQs and committed orders appear here as you make them.</div>
+        )}
         {list.map(item => (
           <div key={item.id} className="flex items-center gap-2.5 p-3 text-[11px]">
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100"><History className="h-3 w-3 text-slate-500" /></span>
             <span className="flex-1 text-slate-700">{item.label}</span>
-            <span className="text-[9.5px] text-slate-400">{item.at ? new Date(item.at).toLocaleString() : 'Just now'}</span>
+            <span className="text-[9.5px] text-slate-400">{item.at ? new Date(item.at).toLocaleString() : ''}</span>
           </div>
         ))}
       </div>

@@ -273,7 +273,7 @@ export default function SearchView() {
                 : result.source === 'server'
                   ? `The server proxy read ${result.pagesRead} supplier sources for this keyword, using the public search index where a site blocks automated reads.`
                   : `This browser read ${result.pagesRead} supplier pages on its own${result.proxyNote ? ` — the server proxy was unavailable (${result.proxyNote})` : ''}.`}
-            {' '}DHgate, CJ Dropshipping, Temu, Global Sources, Spocket and Zendrop block automated reads, so their listings come from the public search index; a row marked as a collection opens that supplier’s own keyword page.
+            {' '}DHgate, CJ Dropshipping, Temu, Global Sources, Spocket and Zendrop block automated reads, so their listings come from the public search index; a row marked as a collection opens that supplier’s own keyword page. Where the product page itself still renders to a read, the card carries that page’s own price and photo; where it answers with a security check, the card says the price is not published.
           </p>
         )}
       </div>

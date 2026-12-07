@@ -20,8 +20,9 @@
 import { fetchWithTimeout } from './_http'
 import { cacheKeyFor, readCached, TTL_SEARCH, TTL_TRENDING, writeCached } from './_liveCache'
 import {
-  dedupeRows, INDEX_ROUTES, indexRowTitle, parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
-  type LiveRow, type LiveSupplierName,
+  dedupeRows, FALLBACK_INDEX_ROUTES, hydrateRow, hydrationTargets, INDEX_ROUTES, indexRowTitle, parseProductDetail,
+  parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
+  type IndexEntry, type IndexRoute, type LiveRow, type LiveSupplierName,
 } from './_liveParse'
 
 const READER = 'https://r.jina.ai/'
@@ -61,15 +62,19 @@ type PageJob = {
   retryUrl?: string
 }
 
-type IndexJob = {
-  kind: 'index'
-  supplier: LiveSupplierName
-  term: string
-}
-
-type Job = PageJob | IndexJob
+type Job = PageJob
 
 const INDEX_LIMIT = 12
+/** Suppliers whose product page an automated read can still render, in the order
+ *  their pages are tried. DHgate and CJ answer with a security check, so on a broad
+ *  search their reads would only spend the budget; they are tried when the search
+ *  is scoped to them. */
+const HYDRATE_READABLE: LiveSupplierName[] = ['Spocket', 'Zendrop']
+const HYDRATE_ORDER: LiveSupplierName[] = [...HYDRATE_READABLE, 'DHgate', 'CJ Dropshipping']
+/** The free reader allows about twenty reads a minute and one broad search already
+ *  spends most of them, so only a few product pages are read — with a deployment
+ *  key there is more room, and a repeat search answers from the cache. */
+const hydrateLimit = () => (readerKey() ? 10 : 4)
 
 const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))
 const plus = (term: string) => encodeURIComponent(term.trim())
@@ -120,29 +125,22 @@ function planFor(options: LiveSearchOptions): Job[] {
   if (wants('Banggood')) pushPage({ kind: 'page', supplier: 'Banggood', url: banggoodUrl(term) })
   if (wants('1688')) pushPage({ kind: 'page', supplier: '1688', url: wholesale1688Url(term) })
   if (wants('LightInTheBox')) pushPage({ kind: 'page', supplier: 'LightInTheBox', url: lightInTheBoxUrl(term) })
-
-  /* The suppliers whose own search is a CAPTCHA: read their pages from the index. */
-  for (const [name, site] of Object.entries(INDEX_ROUTES) as [LiveSupplierName, NonNullable<(typeof INDEX_ROUTES)[LiveSupplierName]>][]) {
-    if (!wants(name)) continue
-    jobs.push({ kind: 'index', supplier: name, term: site.host === 'temu.com' && trending ? 'best sellers' : term })
+  /* Made-in-China is read as raw HTML and only its own page carries its prices,
+     so it belongs in the first wave rather than at the tail of the run. */
+  if (wants('Made-in-China')) {
+    pushPage({
+      kind: 'page',
+      supplier: 'Made-in-China',
+      url: madeInChinaUrl(term),
+      direct: true,
+      retryUrl: `https://www.made-in-china.com/productdirectory.do?word=${plus(term)}`,
+    })
   }
 
   /* Deeper walks, only once every supplier has had its first page. */
   if (!trending) {
     if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 2) })
     if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}&page=2` })
-    if (wants('Made-in-China')) {
-      const first = madeInChinaUrl(term)
-      pushPage({
-        kind: 'page',
-        supplier: 'Made-in-China',
-        url: first,
-        direct: true,
-        retryUrl: `https://www.made-in-china.com/productdirectory.do?word=${plus(term)}`,
-      })
-    }
-  } else if (wants('Made-in-China')) {
-    pushPage({ kind: 'page', supplier: 'Made-in-China', url: madeInChinaUrl(term), direct: true })
   }
 
   return jobs
@@ -187,74 +185,110 @@ function urlId(url: string): string {
 type Outcome = { supplier: LiveSupplierName; rows: LiveRow[]; error: string; collections?: boolean }
 
 /**
- * Reads one supplier's pages from the public index: the real product pages it has
- * indexed, or its keyword page when it has no single product indexed. The index is
- * tried twice through different endpoints because it throttles a burst of reads.
+ * Reads the suppliers whose own search answers with a CAPTCHA — and any supplier
+ * whose own page returned nothing — through ONE public-index query that names every
+ * domain (`site:a OR site:b …`) rather than one query per supplier. Six queries per
+ * search is what ran the reader out of allowance and made an ordinary keyword slow.
  */
-async function runIndexJob(job: IndexJob, deadline: number, arranging: string[]): Promise<Outcome> {
-  const site = INDEX_ROUTES[job.supplier]
-  if (!site) return { supplier: job.supplier, rows: [], error: 'no route for that supplier' }
-  const query = `site:${site.host} ${job.term}`
-  const endpoints = [
+async function runIndexWave(
+  term: string,
+  suppliers: LiveSupplierName[],
+  rows: LiveRow[],
+  deadline: number,
+): Promise<Outcome[]> {
+  const covered = new Set(rows.map(row => row.supplier))
+  const targets = suppliers
+    .filter(name => !covered.has(name))
+    .map(name => ({ name, route: INDEX_ROUTES[name] ?? FALLBACK_INDEX_ROUTES[name] }))
+    .filter((target): target is { name: LiveSupplierName; route: IndexRoute } => Boolean(target.route))
+  if (targets.length === 0 || !term.trim() || Date.now() + 8000 > deadline) return []
+
+  const hosts = targets.map(target => target.route.host)
+  const query = hosts.length > 1
+    ? `${term} (${hosts.map(host => `site:${host}`).join(' OR ')})`
+    : `site:${hosts[0]} ${term}`
+
+  const combined = await readIndexQuery(query, deadline)
+  const outcomes = targets.map(target => indexOutcome(target, combined, term))
+
+  /* The combined query costs one read and usually covers several suppliers; the
+     ones it missed get their own query, a few at a time, so the allowance lasts. */
+  const missed = targets.filter((_, index) => outcomes[index].rows.length === 0).slice(0, 3)
+  await Promise.all(missed.map(async target => {
+    if (Date.now() + 7000 > deadline) return
+    const entries = await readIndexQuery(`site:${target.route.host} ${term}`, deadline)
+    const answer = indexOutcome(target, entries, term)
+    if (answer.rows.length > 0) outcomes[targets.indexOf(target)] = answer
+  }))
+
+  return outcomes
+}
+
+/** Reads one public-index query through the HTML endpoint, then the lite one. */
+async function readIndexQuery(query: string, deadline: number): Promise<IndexEntry[]> {
+  let entries: IndexEntry[] = []
+  for (const endpoint of [
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
-  ]
-  let lastError = ''
-
-  for (const endpoint of endpoints) {
-    if (Date.now() > deadline) break
+  ]) {
+    if (Date.now() + 6000 > deadline) break
     try {
-      const text = await readPage(endpoint, false, 20000)
-      const entries = parseSearchIndex(text)
-      const onSite = entries.filter(entry => supplierForUrl(entry.url) === job.supplier)
-      const products = onSite.filter(entry => site.product.test(entry.url))
-
-      if (products.length > 0) {
-        const rows: LiveRow[] = []
-        for (const entry of products) {
-          /* A page title that only names the shop is replaced by the words in the
-             product address; an id-only address keeps a plain product label. */
-          const title = indexRowTitle(job.supplier, entry.title, entry.url)
-          if (!title) continue
-          rows.push({
-            id: urlId(entry.url),
-            title,
-            image: '',
-            price: entry.price,
-            url: entry.url,
-            supplier: job.supplier,
-          })
-          if (rows.length >= INDEX_LIMIT) break
-        }
-        return { supplier: job.supplier, rows, error: '' }
-      }
-
-      /* No single product indexed for this keyword: its own keyword page is still
-         a real page on the supplier's site and leads to exactly those products. */
-      const keywordPages = onSite.filter(entry => site.keyword.test(entry.url))
-      if (keywordPages.length > 0) {
-        const rows: LiveRow[] = keywordPages.slice(0, 6).map(entry => ({
-          id: urlId(entry.url),
-          title: tidyIndexTitle(entry.title) || `${job.term} on ${job.supplier}`,
-          image: '',
-          price: 0,
-          url: entry.url,
-          supplier: job.supplier,
-          collection: true,
-        }))
-        return { supplier: job.supplier, rows, error: '', collections: true }
-      }
-
-      lastError = entries.length === 0
-        ? 'the public index did not answer for this keyword'
-        : `the public index has no ${job.supplier} page for this keyword`
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : 'the public index did not answer'
+      const text = await readPage(endpoint, false, 12000)
+      entries = parseSearchIndex(text)
+      if (entries.length > 0) return entries
+    } catch {
+      /* Try the other endpoint, or report the supplier as unread. */
     }
-    arranging.push(job.supplier)
+  }
+  return entries
+}
+
+/** Turns one supplier's share of an index answer into rows. */
+function indexOutcome(
+  target: { name: LiveSupplierName; route: IndexRoute },
+  entries: IndexEntry[],
+  term: string,
+): Outcome {
+  const mine = entries.filter(entry => supplierForUrl(entry.url) === target.name)
+  const found: LiveRow[] = []
+  for (const entry of mine) {
+    if (!target.route.product.test(entry.url)) continue
+    /* A page title that only names the shop is replaced by the words in the
+       product address; an id-only address keeps a plain product label. */
+    const title = indexRowTitle(target.name, entry.title, entry.url)
+    if (!title) continue
+    found.push({ id: urlId(entry.url), title, image: '', price: entry.price, url: entry.url, supplier: target.name })
+    if (found.length >= INDEX_LIMIT) break
+  }
+  if (found.length > 0) return { supplier: target.name, rows: found, error: '' }
+
+  /* No single product indexed for this keyword: the supplier's own keyword page
+     is still a real page on its site and leads to exactly those products. */
+  const keywordPages = mine.filter(entry => target.route.keyword.test(entry.url))
+  if (keywordPages.length > 0) {
+    return {
+      supplier: target.name,
+      error: '',
+      collections: true,
+      rows: keywordPages.slice(0, 6).map(entry => ({
+        id: urlId(entry.url),
+        title: tidyIndexTitle(entry.title) || `${term} on ${target.name}`,
+        image: '',
+        price: 0,
+        url: entry.url,
+        supplier: target.name,
+        collection: true,
+      })),
+    }
   }
 
-  return { supplier: job.supplier, rows: [], error: lastError || 'the public index did not answer' }
+  return {
+    supplier: target.name,
+    rows: [],
+    error: entries.length === 0
+      ? 'the public index did not answer for this keyword'
+      : `the public index has no ${target.name} page for this keyword`,
+  }
 }
 
 /**
@@ -269,38 +303,83 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
   for (const address of addresses) {
     /* A 429 from the free reader clears in a few seconds, so one patient retry
        recovers the page instead of reporting the supplier as unread. */
-    for (const gap of [0, 4000]) {
+    for (const gap of [0, 3000]) {
       if (Date.now() > deadline) return { supplier: job.supplier, rows: [], error: 'the search ran out of time' }
       if (gap) await new Promise(resolve => setTimeout(resolve, gap))
       try {
-        const text = await readPage(address, job.direct, 26000)
+        const text = await readPage(address, job.direct, 14000)
         const rows = parseSupplierPage(job.supplier, text)
         if (rows.length > 0) return { supplier: job.supplier, rows, error: '' }
-        lastError = /maintaining|under maintenance/i.test(text.slice(0, 400))
+        /* Only a busy reader is worth another read: an empty answer will be the
+           same next time, and the index fallback covers it instead. */
+        const busy = /maintaining|under maintenance/i.test(text.slice(0, 400))
+        lastError = busy
           ? 'the reader was busy — press Refresh results in a moment'
           : 'the supplier returned no products for this keyword'
+        if (!busy) return { supplier: job.supplier, rows: [], error: lastError }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'the supplier did not answer'
+        if (!/busy|429/i.test(lastError)) return { supplier: job.supplier, rows: [], error: lastError }
       }
     }
   }
   return { supplier: job.supplier, rows: [], error: lastError || 'the supplier did not answer' }
 }
 
+/**
+ * Reads the product pages behind the rows the public index returned, so a card
+ * shows the page's own price and photo instead of the placeholder. It has its own
+ * small budget and leaves any page that answers with a security check exactly as
+ * the index returned it.
+ */
+async function hydrateIndexRows(rows: LiveRow[], deadline: number, scoped?: LiveSupplierName): Promise<LiveRow[]> {
+  const targets = hydrationTargets(rows, scoped ? HYDRATE_ORDER : HYDRATE_READABLE, hydrateLimit())
+  if (targets.length === 0) return rows
+
+  const filled = new Map<string, LiveRow>()
+  /* Set once the reader says it is out of allowance: it applies to the whole
+     address, so spending the rest of the budget on it would only lose reads. */
+  let outOfReads = false
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(2, targets.length) }, async () => {
+    for (;;) {
+      const index = cursor
+      cursor += 1
+      if (index >= targets.length || outOfReads) return
+      const row = targets[index]
+      for (const pause of [0, 4000]) {
+        if (pause) {
+          if (Date.now() + pause + 4000 > deadline) return
+          await new Promise(resolve => setTimeout(resolve, pause))
+        }
+        const left = deadline - Date.now()
+        if (left < 4000 || outOfReads) return
+        try {
+          const text = await readPage(row.url, false, Math.min(12000, left))
+          const detail = parseProductDetail(row.supplier, text)
+          if (detail) filled.set(row.url, hydrateRow(row, detail))
+          break
+        } catch (error) {
+          /* The page answered with a security check or nothing at all: keep the
+             index row rather than show a price the page never published. */
+          if (/busy|429/i.test(error instanceof Error ? error.message : '')) outOfReads = true
+        }
+      }
+    }
+  }))
+  return filled.size === 0 ? rows : rows.map(row => filled.get(row.url) ?? row)
+}
+
 /** Runs jobs with a small fixed pool so one supplier never starves the others. */
-async function runPool(jobs: Job[], deadline: number, size = 4): Promise<Outcome[]> {
+async function runPool(jobs: Job[], deadline: number, size = 6): Promise<Outcome[]> {
   const outcomes: Outcome[] = new Array(jobs.length)
-  const arranging: string[] = []
   let cursor = 0
   const workers = Array.from({ length: Math.min(size, jobs.length) }, async () => {
     for (;;) {
       const index = cursor
       cursor += 1
       if (index >= jobs.length) return
-      const job = jobs[index]
-      outcomes[index] = job.kind === 'index'
-        ? await runIndexJob(job, deadline, arranging)
-        : await runPageJob(job, deadline)
+      outcomes[index] = await runPageJob(jobs[index], deadline)
     }
   })
   await Promise.all(workers)
@@ -380,21 +459,43 @@ async function rescueRows(term: string): Promise<LiveRow[]> {
 
 async function readSuppliers(options: LiveSearchOptions): Promise<LiveSearchPayload> {
   const plan = planFor(options)
-  const deadline = Date.now() + 50_000
+  const started = Date.now()
+  const deadline = started + 40_000
   const outcomes = await runPool(plan, deadline)
   let items = dedupeRows(outcomes.flatMap(outcome => outcome.rows))
+
+  const term = (options.trending ?? !options.q.trim()) ? TRENDING_TERMS[0] : options.q.trim()
+  const wants = (name: LiveSupplierName) => (options.supplier ?? 'all') === 'all' || options.supplier === name
+  const wanted: LiveSupplierName[] = []
+  for (const job of plan) if (wants(job.supplier) && !wanted.includes(job.supplier)) wanted.push(job.supplier)
+  for (const name of Object.keys(INDEX_ROUTES) as LiveSupplierName[]) {
+    if (wants(name) && !wanted.includes(name)) wanted.push(name)
+  }
+  /* One index query covers every supplier that has not answered yet. */
+  const extra = await runIndexWave(term, wanted, items, deadline)
+  if (extra.some(outcome => outcome.rows.length > 0)) {
+    items = dedupeRows([...items, ...extra.flatMap(outcome => outcome.rows)])
+  }
+
   if (items.length === 0 && options.q.trim()) {
     items = dedupeRows(await rescueRows(options.q))
   }
+  /* The index knows where each product lives but not what it costs; the product
+     pages that still render fill that in before the reply is cached. */
+  items = await hydrateIndexRows(
+    items,
+    Math.min(started + 52_000, Date.now() + 14_000),
+    options.supplier && options.supplier !== 'all' ? options.supplier : undefined,
+  )
 
-  const suppliers: LiveSupplierName[] = []
-  for (const job of plan) if (!suppliers.includes(job.supplier)) suppliers.push(job.supplier)
+  const suppliers = wanted
 
-  const pagesRead = outcomes.filter(outcome => outcome.rows.length > 0).length
-    + (items.length > 0 && outcomes.every(outcome => outcome.rows.length === 0) ? 1 : 0)
+  const allOutcomes = [...outcomes, ...extra]
+  const pagesRead = allOutcomes.filter(outcome => outcome.rows.length > 0).length
+    + (items.length > 0 && allOutcomes.every(outcome => outcome.rows.length === 0) ? 1 : 0)
 
   const statuses: LiveSearchStatus[] = suppliers.map(supplier => {
-    const mine = outcomes.filter(outcome => outcome.supplier === supplier)
+    const mine = allOutcomes.filter(outcome => outcome.supplier === supplier)
     /* Pages overlap, so the count is what survived de-duplication. */
     const count = items.filter(item => item.supplier === supplier).length
     const collections = mine.some(outcome => outcome.collections)

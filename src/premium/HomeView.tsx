@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  ArrowRight, Brain, CalendarDays, ChevronLeft, ChevronRight, Coins, Copy, DollarSign,
+  ArrowRight, CalendarDays, ChevronRight, Coins, Copy, DollarSign,
   GraduationCap, Info, Play, Receipt, Scale, ShieldCheck, ShoppingBag, Sparkles, Ticket,
   TrendingUp, Truck, Wallet, type LucideIcon,
 } from 'lucide-react'
@@ -17,24 +17,6 @@ const CHECK_ITEMS: { id: string; label: string; icon: LucideIcon; tone: string; 
   { id: 'bills', label: 'Bills', icon: Receipt, tone: '#7C3AED', target: 'wallet' },
   { id: 'purchases', label: 'Store Purchases', icon: ShoppingBag, tone: '#059669', target: 'store-products' },
   { id: 'todo', label: 'To-do List', icon: ShieldCheck, tone: '#0EA5E9', target: 'activity' },
-]
-
-const AGENTS = [
-  {
-    name: 'Lina Zhou', title: 'Senior Sourcing Agent', price: 'Free', region: 'Shenzhen · 1688 specialist',
-    bio: 'Nine years negotiating factory pricing for home and beauty brands. Quality audits on every batch.',
-    skills: ['Quality Audit', 'Order Management', 'Factory Vetting'],
-  },
-  {
-    name: 'Arjun Mehta', title: 'Mid-Level Sourcing Agent', price: '$500.00', region: 'Mumbai · apparel & textiles',
-    bio: 'Builds private-label supply chains with verified Tiruppur and Surat mills. Low MOQ friendly.',
-    skills: ['Private Label', 'Negotiation', 'Fulfillment Efficiency'],
-  },
-  {
-    name: 'Sofia Rossi', title: 'Senior Sourcing Agent', price: '$500.00', region: 'Yiwu · EU compliance',
-    bio: 'EU customs and packaging compliance expert. Handles CE documents and blind repack audits.',
-    skills: ['EU Compliance', 'Custom Packaging', 'Blind Repack'],
-  },
 ]
 
 const STRATEGY = {
@@ -65,7 +47,6 @@ export default function HomeView() {
   const [apps] = useStored<string[]>(KEYS.apps, [])
   const [tab, setTab] = useState<'Order Analysis' | 'Delivery Statistics'>('Order Analysis')
   const [strategyTab, setStrategyTab] = useState<keyof typeof STRATEGY>('Operation Strategy')
-  const [agent, setAgent] = useState(0)
 
   const [today] = useState(() => new Date())
   const todayKey = today.toISOString().slice(0, 10)
@@ -73,7 +54,8 @@ export default function HomeView() {
   const dailyTotal = todaysOrders.reduce((sum, order) => sum + order.total, 0)
   const saleAmount = orders.reduce((sum, order) => sum + order.total, 0)
   const avgOrder = todaysOrders.length ? dailyTotal / todaysOrders.length : 0
-  const cogs = orders.reduce((sum, order) => sum + order.total * 0.38, 0)
+  /* Counted from the orders synced into this workspace, not from a ratio. */
+  const monthOrders = orders.filter(order => (order.createdAt ?? todayKey).slice(0, 7) === todayKey.slice(0, 7))
 
   const counts: Record<string, number> = {
     ticket: tickets.length,
@@ -161,7 +143,7 @@ export default function HomeView() {
                     { label: 'Daily Orders', value: String(todaysOrders.length), note: 'Orders placed today', color: '#2563EB' },
                     { label: 'Daily Total Amount', value: fmt(dailyTotal), note: 'Revenue booked today', color: '#059669' },
                     { label: 'Daily Average Amount', value: fmt(avgOrder), note: 'Average order value today', color: '#D97706' },
-                    { label: 'COGS of This Month', value: fmt(cogs), note: 'Goods + shipping + fees: 38% of orders', color: '#7C3AED', info: true },
+                    { label: 'Orders This Month', value: String(monthOrders.length), note: 'Synced since the 1st of the month', color: '#7C3AED', info: true },
                   ].map(kpi => (
                     <div key={kpi.label} className="relative rounded-xl border border-slate-200 p-2.5">
                       <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-slate-500">
@@ -169,7 +151,7 @@ export default function HomeView() {
                         {kpi.info && <Info className="h-3 w-3 text-slate-400" />}
                         {kpi.info && (
                           <span className="group/info absolute right-2 top-2 z-10">
-                            <span className="pointer-events-none hidden w-40 rounded bg-slate-900 p-1.5 text-[9px] font-normal leading-snug text-white group-hover/info:block">COGS combines supplier goods cost, outbound shipping and marketplace fees on every order this month.</span>
+                            <span className="pointer-events-none hidden w-40 rounded bg-slate-900 p-1.5 text-[9px] font-normal leading-snug text-white group-hover/info:block">Orders synced into this workspace with a created date in the current month.</span>
                           </span>
                         )}
                       </div>
@@ -238,36 +220,17 @@ export default function HomeView() {
 
         {/* Right rail */}
         <div className="min-w-0 space-y-4">
-          <AccountRail user={user} go={go} openInfo={openInfo} />
+          <AccountRail user={user} go={go} openInfo={openInfo} saleAmount={saleAmount} orders={orders.length} fmt={fmt} />
           <div className="sd-card overflow-hidden">
             <div className="flex items-center justify-between px-3.5 pt-3">
               <h3 className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Your Sourcing Agent</h3>
-              <span className="flex gap-1">
-                {AGENTS.map((item, index) => (
-                  <button key={item.name} onClick={() => setAgent(index)} aria-label={`Show ${item.name}`} className={`h-1.5 rounded-full transition-all ${agent === index ? 'w-4' : 'w-1.5 bg-slate-300'}`} style={{ background: agent === index ? 'var(--sd-s)' : undefined }} />
-                ))}
-              </span>
             </div>
             <div className="p-3">
-              <div className="sd-hero rounded-xl p-3 text-white">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 text-xs font-bold ring-1 ring-white/30">{AGENTS[agent].name.split(' ').map(part => part[0]).join('')}</span>
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-bold">{AGENTS[agent].name}</div>
-                    <div className="text-[9.5px] text-white/70">{AGENTS[agent].title}</div>
-                    <div className="text-[9px] text-white/55">{AGENTS[agent].region}</div>
-                  </div>
-                  <span className="ml-auto rounded-full bg-white/15 px-1.5 py-0.5 text-[9px] font-bold">{AGENTS[agent].price}</span>
-                </div>
-                <p className="mt-2 text-[10px] leading-snug text-white/80">{AGENTS[agent].bio}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {AGENTS[agent].skills.map(skill => <span key={skill} className="rounded-full bg-white/15 px-1.5 py-0.5 text-[8.5px] font-semibold">{skill}</span>)}
-                </div>
+              <div className="rounded-xl border border-dashed border-slate-200 p-3 text-[10px] leading-snug text-slate-500">
+                No sourcing agent is assigned to this account yet. Request one and the real agent — with their own profile and quote — appears here.
               </div>
               <div className="mt-2 flex gap-1.5">
-                <button onClick={() => setAgent((agent + AGENTS.length - 1) % AGENTS.length)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50" aria-label="Previous agent"><ChevronLeft className="h-3.5 w-3.5" /></button>
-                <button onClick={() => setAgent((agent + 1) % AGENTS.length)} className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50" aria-label="Next agent"><ChevronRight className="h-3.5 w-3.5" /></button>
-                <button onClick={() => go('agents')} className="sd-btn sd-btn-primary flex-1 !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>Find an Agent Now</button>
+                <button onClick={() => go('agents')} className="sd-btn sd-btn-primary flex-1 !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>Request an Agent</button>
               </div>
             </div>
           </div>
@@ -319,14 +282,19 @@ export default function HomeView() {
   )
 }
 
-function AccountRail({ user, go, openInfo }: {
+function AccountRail({ user, go, openInfo, saleAmount, orders, fmt }: {
   user: { name: string; id: string; email: string } | null
   go: (view: string) => void
   openInfo: (title: string, body: string[]) => void
+  saleAmount: number
+  orders: number
+  fmt: (value: number) => string
 }) {
   const [copied, setCopied] = useState(false)
   const name = user?.name ?? 'Guest Seller'
   const id = user?.id ?? 'SD-GUEST-0001'
+  /* Real progress: how much of the LV2 threshold this account has actually sold. */
+  const progress = Math.min(100, Math.round((saleAmount / 500) * 100))
 
   const copy = async () => {
     try {
@@ -353,16 +321,18 @@ function AccountRail({ user, go, openInfo }: {
 
       <div className="mt-3">
         <div className="flex justify-between text-[9px] font-semibold text-slate-500"><span>LV1</span><span>VIP</span></div>
-        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: '18%', background: 'var(--sd-a)' }} /></div>
-        <div className="mt-1 text-[9px] text-slate-500">Spend $500 to reach LV2</div>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${progress}%`, background: 'var(--sd-a)' }} /></div>
+        <div className="mt-1 text-[9px] text-slate-500">
+          {progress >= 100 ? 'LV2 reached on your sales' : `${fmt(Math.max(0, 500 - saleAmount))} more in sales to reach LV2`}
+        </div>
       </div>
 
       <div className="mt-3 grid grid-cols-4 gap-1">
         {[
-          { label: 'Wallet', value: '$0', icon: Wallet, target: 'wallet' },
+          { label: 'Wallet', value: fmt(0), icon: Wallet, target: 'wallet' },
           { label: 'Points', value: '0', icon: Coins, target: 'prime' },
           { label: 'Skills', value: '0', icon: GraduationCap, target: 'activity' },
-          { label: 'AI Credits', value: '20', icon: Brain, target: 'ticket' },
+          { label: 'Orders', value: String(orders), icon: TrendingUp, target: 'orders' },
         ].map(stat => {
           const Icon = stat.icon
           return (
@@ -382,9 +352,9 @@ function AccountRail({ user, go, openInfo }: {
         Coupons and Cards <ChevronRight className="h-3 w-3" />
       </button>
 
-      <div className="mt-2 flex items-center gap-1 text-[9px] text-emerald-600"><ShieldCheck className="h-3 w-3" /> Account protected · zero risk</div>
+      <div className="mt-2 flex items-center gap-1 text-[9px] text-emerald-600"><ShieldCheck className="h-3 w-3" /> Account protected · Firebase sign-in</div>
       <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[9px] text-slate-500">
-        <span className="flex items-center gap-1"><DollarSign className="h-3 w-3" /> Sale $0.00</span>
+        <span className="flex items-center gap-1"><DollarSign className="h-3 w-3" /> Sale {fmt(saleAmount)}</span>
         <button onClick={() => go('prime')} className="font-bold text-[color:var(--sd-s)]">Go Prime <Sparkles className="inline h-2.5 w-2.5" /></button>
       </div>
     </div>

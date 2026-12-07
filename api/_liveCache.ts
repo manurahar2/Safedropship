@@ -35,7 +35,7 @@ export type CachedSearch = {
 
 const COLLECTION = 'live_search_cache'
 /** Bumped when the parsers change, so a stale snapshot is never served. */
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 /** A Firestore document stays well under 1 MB at this many rows. */
 const MAX_ITEMS = 300
 const MEMORY_LIMIT = 50

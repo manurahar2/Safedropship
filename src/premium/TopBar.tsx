@@ -12,7 +12,8 @@ import { isProductUrl, type TrendProduct } from './catalog'
 import { useLiveFeed } from './live'
 import SupplierChips from './SupplierChips'
 import { useStore } from '../data/useStore'
-import { KEYS, useStored } from './store'
+import { KEYS, useStored, type ImportedProduct } from './store'
+import { useStoreConnections } from './storeConnections'
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -30,18 +31,8 @@ function useClickOutside(onClose: () => void) {
   return ref
 }
 
-const NOTIFICATIONS = [
-  { id: 'n1', tab: 'From Safe Dropship', title: 'Shipping Update — Shipping Price Adjustment Notice', desc: 'YunExpress lane CN → US adjusted by $0.14/kg from Monday.', time: '12 min ago' },
-  { id: 'n2', tab: 'From Safe Dropship', title: 'Payout settled · $0.00 this week', desc: 'No pending balance. Wallet is ready for your first order.', time: '2 hours ago' },
-  { id: 'n3', tab: 'From Safe Dropship', title: 'Blind-shipping audit passed', desc: 'All connected suppliers confirmed neutral packaging.', time: 'Yesterday' },
-  { id: 'n4', tab: 'Elites', title: 'Elite circle: Q4 gifting playbook is live', desc: 'Winning bundles from 42 top sellers, margins above 210%.', time: '3 hours ago' },
-  { id: 'n5', tab: 'Elites', title: 'Mentor session: scaling to $10k/day', desc: 'Live Thursday 18:00 UTC in the Safe Dropship Hub.', time: 'Yesterday' },
-  { id: 'n6', tab: 'Recommendations', title: '12 products trending in your niche', desc: 'Pet grooming and LED projectors gained 38% this week.', time: '1 hour ago' },
-  { id: 'n7', tab: 'Recommendations', title: 'Lower supplier cost found', desc: 'A 1688 factory quotes 22% below your current cost.', time: '5 hours ago' },
-  { id: 'n8', tab: 'Recommendations', title: 'Agent match ready', desc: '3 sourcing agents fit your category and target market.', time: 'Yesterday' },
-] as const
-
-const NOTIFICATION_TABS = ['From Safe Dropship', 'Elites', 'Recommendations'] as const
+/** The notices the bell lists: three facts about this account, counted live. */
+const ACCOUNT_NOTICE_IDS = ['orders', 'imports', 'stores'] as const
 
 /* ------------------------------------------------------------------ */
 /* Top bar                                                             */
@@ -60,6 +51,8 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
   const runSearch = (value = term) => { setTerm(value); search(value) }
 
   const saleAmount = orders.reduce((sum, order) => sum + order.total, 0)
+  const [readNotices] = useStored<Record<string, boolean>>(KEYS.notifications, {})
+  const unread = ACCOUNT_NOTICE_IDS.filter(id => !readNotices[id]).length
   const counters = [
     { label: 'Awaiting Payment', value: 0 },
     { label: 'Pending', value: 0 },
@@ -153,7 +146,9 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
           <MenuButton label="Notifications" open={menu === 'notifications'} onToggle={() => setMenu(menu === 'notifications' ? null : 'notifications')}>
             <span className="relative">
               <Bell className="h-5 w-5" />
-              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold">4</span>
+              {unread > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold">{unread}</span>
+              )}
             </span>
           </MenuButton>
 
@@ -275,12 +270,31 @@ function ThemeBadge() {
 
 function NotificationsMenu({ onClose }: { onClose: () => void }) {
   const ref = useClickOutside(onClose)
-  const [tab, setTab] = useState<typeof NOTIFICATION_TABS[number]>('From Safe Dropship')
   const [read, setRead] = useStored<Record<string, boolean>>(KEYS.notifications, {})
   const { openInfo } = usePremium()
-  const shown = NOTIFICATIONS.filter(item => item.tab === tab)
+  const { orders } = useStore()
+  const [imported] = useStored<ImportedProduct[]>(KEYS.imported, [])
+  const { stores } = useStoreConnections()
 
-  const markAll = () => setRead(Object.fromEntries(NOTIFICATIONS.map(item => [item.id, true])))
+  /* Counted from this account's own data — a zero is shown as a zero. */
+  const notices = [
+    {
+      id: 'orders',
+      title: `${orders.length} order${orders.length === 1 ? '' : 's'} synced`,
+      desc: orders.length > 0 ? 'Open the order pipeline for the latest stage of every parcel.' : 'No order has synced yet. Connect a store to start.',
+    },
+    {
+      id: 'imports',
+      title: `${imported.length} product${imported.length === 1 ? '' : 's'} in the Import List`,
+      desc: imported.length > 0 ? 'Open My Imports to price them and push them to a store.' : 'Nothing imported yet. Search a keyword to source your first product.',
+    },
+    {
+      id: 'stores',
+      title: `${stores.length} store${stores.length === 1 ? '' : 's'} connected`,
+      desc: stores.length > 0 ? stores.map(store => store.name).join(' · ') : 'No sales channel connected yet.',
+    },
+  ]
+  const markAll = () => setRead(Object.fromEntries(notices.map(item => [item.id, true])))
 
   return (
     <div ref={ref} className="sd-dropdown absolute right-3 top-full z-[70] mt-1 w-[380px] max-w-[calc(100vw-1.5rem)] overflow-hidden text-slate-800">
@@ -288,35 +302,23 @@ function NotificationsMenu({ onClose }: { onClose: () => void }) {
         <span className="text-sm font-bold">Notifications</span>
         <button onClick={markAll} className="text-[11px] font-semibold text-[color:var(--sd-s)] hover:underline">Mark All as Read</button>
       </div>
-      <div className="flex border-b border-slate-200 px-2">
-        {NOTIFICATION_TABS.map(item => (
-          <button
-            key={item}
-            onClick={() => setTab(item)}
-            className={`flex-1 border-b-2 px-1 py-2 text-[10.5px] font-semibold transition ${tab === item ? 'border-[color:var(--sd-s)] text-[color:var(--sd-s)]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
       <div className="max-h-72 overflow-y-auto">
-        {shown.map(item => (
+        {notices.map(item => (
           <button
             key={item.id}
-            onClick={() => { setRead({ ...read, [item.id]: true }); openInfo(item.title, [item.desc, item.time]); onClose() }}
+            onClick={() => { setRead({ ...read, [item.id]: true }); openInfo(item.title, [item.desc]); onClose() }}
             className="flex w-full gap-2.5 border-b border-slate-100 px-3.5 py-2.5 text-left last:border-0 hover:bg-slate-50"
           >
             <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${read[item.id] ? 'bg-slate-300' : 'bg-rose-500'}`} />
             <span className="min-w-0">
               <span className={`block text-[11.5px] leading-snug ${read[item.id] ? 'text-slate-600' : 'font-semibold text-slate-900'}`}>{item.title}</span>
               <span className="mt-0.5 block text-[10.5px] leading-snug text-slate-500">{item.desc}</span>
-              <span className="mt-1 block text-[9.5px] uppercase tracking-wide text-slate-400">{item.time}</span>
             </span>
           </button>
         ))}
       </div>
       <button
-        onClick={() => { markAll(); openInfo('All notifications', NOTIFICATIONS.map(item => `${item.title} — ${item.time}`)); onClose() }}
+        onClick={() => { markAll(); openInfo('All notifications', notices.map(item => item.title)); onClose() }}
         className="flex w-full items-center justify-center gap-1 border-t border-slate-200 py-2 text-[11px] font-bold text-[color:var(--sd-s)] hover:bg-slate-50"
       >
         Read All <ChevronDown className="h-3 w-3 -rotate-90" />
@@ -335,7 +337,7 @@ function HelpMenu({ onClose }: { onClose: () => void }) {
   const items: { label: string; icon: LucideIcon; action: () => void; note: string }[] = [
     { label: 'Help Center', icon: HelpCircle, note: 'Guides for sourcing, shipping and payouts', action: () => { openInfo('Help Center', ['Browse setup guides, supplier onboarding, blind-shipping policy and payout documentation.', 'Most answers are under 2 minutes: start with “Connect your first supplier”, then “Import your first product”.']); onClose() } },
     { label: 'API Docs', icon: LayoutDashboard, note: 'REST endpoints, webhooks and supplier connectors', action: () => { openInfo('API Docs', ['Safe Dropship exposes authenticated REST endpoints for products, orders, suppliers, installed apps and shipping quotes.', 'Every request is server-side and scoped to your account. Request an API key from Settings → Account Security.']); onClose() } },
-    { label: '24/7 Support Ticket', icon: Truck, note: 'Open a ticket — median reply 11 minutes', action: () => { go('ticket'); onClose() } },
+    { label: '24/7 Support Ticket', icon: Truck, note: 'Open a ticket for sourcing, shipping or payout help', action: () => { go('ticket'); onClose() } },
   ]
   return (
     <div ref={ref} className="sd-dropdown absolute right-3 top-full z-[70] mt-1 w-80 overflow-hidden text-slate-800">
