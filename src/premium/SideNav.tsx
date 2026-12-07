@@ -10,7 +10,26 @@ import { usePremium } from './context'
 import { useInstalled, appById } from './appStore'
 import { useStore } from '../data/useStore'
 import { SUPPLIER_SOURCES as SUPPLIER_ROWS, SUPPLIER_FILTER_KEY, supplierCounts as countBySupplier } from './suppliers'
-import { setStored } from './store'
+import { KEYS, setStored, useStored, type ImportedProduct } from './store'
+
+/**
+ * The six workspaces a seller moves between all day: search, stage, publish,
+ * fulfil and configure. Everything else sits under "More tools" below them.
+ */
+const primaryNav: { id: string; label: string; icon: LucideIcon; match: string[] }[] = [
+  { id: 'home', label: 'Dashboard', icon: LayoutDashboard, match: ['home'] },
+  { id: 'search', label: 'Product Sourcing', icon: Search, match: ['search', 'products', 'brands', 'sourcing'] },
+  { id: 'import-list', label: 'My Imports', icon: ClipboardList, match: ['import-list'] },
+  { id: 'stores', label: 'My Stores', icon: Store, match: ['stores'] },
+  {
+    id: 'open-orders', label: 'Orders', icon: ShoppingBag,
+    match: [
+      'open-orders', 'orders', 'store-orders', 'sample-orders', 'wholesale-orders', 'inventory-orders',
+      'fulfillment-status', 'warehouse-videos', 'undelivered', 'disputes', 'tracking',
+    ],
+  },
+  { id: 'settings', label: 'Settings', icon: Cog, match: ['settings'] },
+]
 
 export type NavChild = { id: string; label: string; icon?: LucideIcon; children?: NavChild[] }
 export type NavNode = NavChild & { icon: LucideIcon; children?: NavChild[]; action?: 'appstore'; badge?: number }
@@ -89,9 +108,8 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
   const { installed, count } = useInstalled()
   const { orders } = useStore()
   const supplierCounts: Record<string, number> = countBySupplier(orders)
-  const [open, setOpen] = useState<Record<string, boolean>>({
-    source: true, community: false, 'my-products': false, 'open-orders': false, services: true, apps: true, 'my-sd': true,
-  })
+  const [imported] = useStored<ImportedProduct[]>(KEYS.imported, [])
+  const [open, setOpen] = useState<Record<string, boolean>>({})
 
   const toggle = (id: string) => setOpen(current => ({ ...current, [id]: !current[id] }))
 
@@ -115,14 +133,32 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
         )}
 
         <nav className="sd-rail-scroll flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
-          <button onClick={() => select('home')} className={`sd-nav ${view === 'home' ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`} title="Home">
-            <LayoutDashboard className="h-4 w-4 shrink-0" />
-            {!rail && <span>Home</span>}
-          </button>
-          <button onClick={() => select('import-list')} className={`sd-nav ${view === 'import-list' ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`} title="Import List">
-            <ClipboardList className="h-4 w-4 shrink-0" />
-            {!rail && <span>Import List</span>}
-          </button>
+          {primaryNav.map(item => {
+            const Icon = item.icon
+            const active = item.match.includes(view)
+            return (
+              <button
+                key={item.id}
+                onClick={() => select(item.id)}
+                className={`sd-nav ${active ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`}
+                title={item.label}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {!rail && (
+                  <>
+                    <span className="flex-1">{item.label}</span>
+                    {item.id === 'import-list' && imported.length > 0 && (
+                      <span className="rounded-full bg-white/20 px-1.5 text-[9px] font-bold">{imported.length}</span>
+                    )}
+                  </>
+                )}
+              </button>
+            )
+          })}
+
+          {!rail && <div className="px-2 pb-1 pt-3 text-[9px] font-bold uppercase tracking-[0.18em] text-white/35">More tools</div>}
+          {rail && <div className="mx-2 my-1.5 border-t border-white/10" />}
 
           {groups.map(group => {
             const GroupIcon = group.icon

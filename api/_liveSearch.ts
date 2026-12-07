@@ -66,6 +66,9 @@ const plus = (term: string) => encodeURIComponent(term.trim())
 const aliExpressUrl = (term: string, page: number) =>
   `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
 
+const banggoodUrl = (term: string) =>
+  `https://www.banggood.com/search/${encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))}.html`
+
 /** Made-in-China's keyword page: /hot-china-products/Phone_Case.html */
 function madeInChinaUrl(term: string): string {
   const words = term.trim().split(/\s+/).filter(Boolean)
@@ -103,6 +106,10 @@ function planFor(options: LiveSearchOptions): ReaderTerm[] {
         }
       }
     }
+    /* Banggood answers one page per keyword through the reader. */
+    if ((supplier === 'all' || supplier === 'Banggood') && !plan.some(item => item.supplier === 'Banggood')) {
+      plan.push({ supplier: 'Banggood', term, pages: 1 })
+    }
   }
   return plan
 }
@@ -125,6 +132,9 @@ function targetFor(job: ReaderTerm): Target {
       supplier: job.supplier,
       url: `https://www.alibaba.com/trade/search?SearchText=${plus(job.term)}`,
     }
+  }
+  if (job.supplier === 'Banggood') {
+    return { supplier: job.supplier, url: banggoodUrl(job.term) }
   }
   return { supplier: job.supplier, url: aliExpressUrl(job.term, job.pages) }
 }

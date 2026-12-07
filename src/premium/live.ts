@@ -23,6 +23,8 @@ import {
   type LiveRow, type LiveSupplierName,
 } from '../../api/_liveParse'
 
+export type { LiveSupplierName }
+
 const READER = 'https://r.jina.ai/'
 const CACHE_KEY = `${KEYS.settings}.liveSearch`
 const TTL_SEARCH = 15 * 60 * 1000
@@ -38,7 +40,7 @@ const BROWSER_PAGES = 3
  * Suppliers the app can read at all. Made-in-China is read by the server proxy
  * only: its site sends no CORS header, so a browser fetch can never reach it.
  */
-export const LIVE_SUPPLIERS = ['AliExpress', 'Alibaba', 'Made-in-China'] as const
+export const LIVE_SUPPLIERS = ['AliExpress', 'Alibaba', 'Made-in-China', 'Banggood'] as const
 
 
 /**
@@ -47,7 +49,7 @@ export const LIVE_SUPPLIERS = ['AliExpress', 'Alibaba', 'Made-in-China'] as cons
  */
 export function proxiedImage(url: string): string {
   if (!url) return PLACEHOLDER
-  if (!/alicdn|aliexpress-media|alibaba|1688/.test(url)) return url
+  if (!/alicdn|aliexpress-media|alibaba|1688|staticbg|banggood/.test(url)) return url
   const bare = url.replace(/^https?:\/\//, '').split('?')[0]
   if (!bare) return PLACEHOLDER
   return `https://images.weserv.nl/?url=${bare}&w=600&output=jpg&q=80`
@@ -77,6 +79,8 @@ export type LiveResult = {
   cached?: boolean
   /** Why the server proxy was not used, when the browser did the reading. */
   proxyNote?: string
+  /** Set when the result is one pasted product page rather than a keyword search. */
+  urlRead?: string
 }
 
 type Row = LiveRow
@@ -130,7 +134,7 @@ const hash = (value: string) => {
 }
 
 const SUPPLIER_CODE: Partial<Record<SupplierId, string>> = {
-  AliExpress: 'ae', Alibaba: 'alb', 'Made-in-China': 'mic',
+  AliExpress: 'ae', Alibaba: 'alb', 'Made-in-China': 'mic', Banggood: 'bg',
 }
 const supplierCode = (supplier: SupplierId) => SUPPLIER_CODE[supplier] ?? 'ae'
 const supplierSku = (row: Row) => `${supplierCode(row.supplier).toUpperCase()}-${row.id.slice(-8)}`
@@ -189,10 +193,11 @@ export function toTrendProduct(row: Row): TrendProduct {
 
 const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))
 
-const targetFor = (supplier: SupplierId, term: string, page = 1) =>
-  supplier === 'Alibaba'
-    ? `https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(term)}`
-    : `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
+const targetFor = (supplier: SupplierId, term: string, page = 1) => {
+  if (supplier === 'Alibaba') return `https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(term)}`
+  if (supplier === 'Banggood') return `https://www.banggood.com/search/${encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))}.html`
+  return `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
+}
 
 type SearchOptions = {
   supplier?: SupplierId | 'all'
@@ -311,7 +316,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const pages = trending ? 1 : BROWSER_PAGES
   const jobs: { supplier: LiveSupplierName; term: string; page: number }[] = []
   for (const id of targets) {
-    if (id === 'Alibaba') { jobs.push({ supplier: id, term: terms[0], page: 1 }); continue }
+    if (id === 'Alibaba' || id === 'Banggood') { jobs.push({ supplier: id, term: terms[0], page: 1 }); continue }
     for (const value of terms) {
       for (let page = 1; page <= pages; page += 1) jobs.push({ supplier: id, term: value, page })
     }
@@ -382,8 +387,16 @@ export type ImportedSource = {
 const supplierForHost = (host: string): SupplierId | null => {
   if (/aliexpress/.test(host)) return 'AliExpress'
   if (/alibaba/.test(host)) return 'Alibaba'
+  if (/made-in-china/.test(host)) return 'Made-in-China'
+  if (/banggood/.test(host)) return 'Banggood'
   if (/1688/.test(host)) return '1688'
+  if (/dhgate/.test(host)) return 'DHgate'
+  if (/temu/.test(host)) return 'Temu'
+  if (/lightinthebox/.test(host)) return 'LightInTheBox'
+  if (/globalsources/.test(host)) return 'Global Sources'
   if (/cjdropshipping|cjdrop/.test(host)) return 'CJ Dropshipping'
+  if (/spocket/.test(host)) return 'Spocket'
+  if (/zendrop/.test(host)) return 'Zendrop'
   if (/dsers/.test(host)) return 'DSers'
   return null
 }
@@ -420,6 +433,42 @@ export async function fetchSupplierUrl(raw: string): Promise<ImportedSource> {
     price,
     supplier,
     url,
+  }
+}
+
+/**
+ * A pasted product page in the same shape as a live search row, so one card can
+ * render it. The price is whatever the page itself published; when the page hides
+ * it the card says so instead of guessing.
+ */
+export function trendFromSource(source: ImportedSource): TrendProduct {
+  const retail = source.price > 0 ? suggestedRetail(source.price) : 0
+  return {
+    id: `url-${hash(source.url || source.title)}`,
+    index: hash(source.title) % 97,
+    title: source.title,
+    image: source.image || PLACEHOLDER,
+    gallery: [source.image || PLACEHOLDER],
+    market: 'USA',
+    marketBadge: 'Pasted listing',
+    collections: ['in-demand'],
+    supplier: source.supplier,
+    supplierSku: `URL-${hash(source.title).toString(36).toUpperCase().slice(0, 6)}`,
+    connector: 'url-import',
+    cost: source.price,
+    retail,
+    marginPct: retail > 0 ? Math.round((retail / source.price - 1) * 100) / 100 : 0,
+    deliveryDays: [9, 14],
+    weightGrams: 0,
+    rating: 0,
+    orders: 0,
+    specs: [
+      { label: 'Read from', value: new URL(source.url).hostname.replace(/^www\./, '') },
+      { label: 'Source', value: `${source.supplier} product page` },
+      { label: 'Minimum order', value: '1 unit' },
+    ],
+    url: source.url,
+    warehouses: ['China'],
   }
 }
 

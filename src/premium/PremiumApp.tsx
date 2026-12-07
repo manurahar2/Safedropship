@@ -4,7 +4,7 @@ import {
   PremiumContext, CURRENCIES, type CurrencyCode, type Language, type PremiumUser,
 } from './context'
 import { useThemeEngine } from './theme'
-import { productById, type CollectionId, type TrendProduct } from './catalog'
+import { productById, type CollectionId, type SupplierId, type TrendProduct } from './catalog'
 import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
 import { apiService } from '../data/apiService'
@@ -47,6 +47,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   const [query, setQuery] = useState('')
   const [searchTick, setSearchTick] = useState(0)
   const [collection, setCollection] = useState<CollectionId | 'all'>('all')
+  const [supplierFilter, setSupplierFilter] = useState<SupplierId | 'all'>('all')
   const [currency, setCurrency] = useStored<CurrencyCode>(KEYS.currency, 'USD')
   const [language, setLanguage] = useStored<Language>(KEYS.language, 'English')
   const [sessionUser, setSessionUser] = useState<PremiumUser | null>(null)
@@ -195,7 +196,8 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   return (
     <PremiumContext.Provider value={{
       notify, currency, setCurrency, language, setLanguage, fmt, view, go, collection, setCollection,
-      query, setQuery, search, searchTick, openProduct, openAppStore, openStoreCenter, openInfo, theme,
+      query, setQuery, search, searchTick, supplierFilter, setSupplierFilter,
+      openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
       <div className="sd-shell flex h-dvh flex-col overflow-hidden">

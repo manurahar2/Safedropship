@@ -8,8 +8,9 @@ import BrandMark from './BrandMark'
 import TrustTicker from './TrustTicker'
 import { usePremium, CURRENCIES, LANGUAGES, type CurrencyCode, type Language } from './context'
 import { PALETTES } from './theme'
-import { type TrendProduct } from './catalog'
+import { isProductUrl, type TrendProduct } from './catalog'
 import { useLiveFeed } from './live'
+import SupplierChips from './SupplierChips'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored } from './store'
 
@@ -28,8 +29,6 @@ function useClickOutside(onClose: () => void) {
   }, [onClose])
   return ref
 }
-
-const badge = 'items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em]'
 
 const NOTIFICATIONS = [
   { id: 'n1', tab: 'From Safe Dropship', title: 'Shipping Update — Shipping Price Adjustment Notice', desc: 'YunExpress lane CN → US adjusted by $0.14/kg from Monday.', time: '12 min ago' },
@@ -57,8 +56,8 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
 
   const { search } = usePremium()
 
-  /** Enter, the Search icon and AI Finder all submit the same global search. */
-  const runSearch = () => search(term)
+  /** Enter, the Search button and AI Finder all submit the same global search. */
+  const runSearch = (value = term) => { setTerm(value); search(value) }
 
   const saleAmount = orders.reduce((sum, order) => sum + order.total, 0)
   const counters = [
@@ -72,64 +71,67 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
 
   return (
     <header className="sd-header sticky top-0 z-50 text-white shadow-lg">
-      <div className="mx-auto flex w-full max-w-[1700px] flex-wrap items-center gap-3 px-3 py-2.5 lg:flex-nowrap lg:px-5">
-        {/* Brand + collapse */}
-        <div className="flex min-w-0 items-center gap-2">
-          <button onClick={onToggleSidebar} className="rounded-md p-2 hover:bg-white/10 lg:hidden" aria-label="Toggle sidebar">
-            <Menu className="h-5 w-5" />
-          </button>
-          <button
-            onClick={onToggleSidebar}
-            className="hidden rounded-md p-2 hover:bg-white/10 lg:inline-flex"
-            aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+      <div className="mx-auto w-full max-w-[1700px] px-3 lg:px-5">
+        <div className="flex flex-wrap items-center gap-2 py-2.5 lg:flex-nowrap lg:gap-3">
+          {/* Brand + collapse */}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button onClick={onToggleSidebar} className="rounded-md p-2 hover:bg-white/10 lg:hidden" aria-label="Toggle sidebar">
+              <Menu className="h-5 w-5" />
+            </button>
+            <button
+              onClick={onToggleSidebar}
+              className="hidden rounded-md p-2 hover:bg-white/10 lg:inline-flex"
+              aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <PanelLeftClose className={`h-4 w-4 transition-transform ${rail ? 'rotate-180' : ''}`} />
+            </button>
+            <button onClick={() => go('home')} className="flex items-center gap-2 text-left" aria-label="Safe Dropship home">
+              <BrandMark />
+            </button>
+          </div>
+
+          {/* One big search for a keyword or a pasted product URL */}
+          <form
+            onSubmit={event => { event.preventDefault(); runSearch() }}
+            className="order-last flex w-full min-w-0 flex-1 items-center gap-1 rounded-2xl bg-white p-1.5 shadow-lg lg:order-none lg:mx-1 lg:max-w-3xl"
           >
-            <PanelLeftClose className={`h-4 w-4 transition-transform ${rail ? 'rotate-180' : ''}`} />
-          </button>
-          <button onClick={() => go('home')} className="flex items-center gap-2 text-left" aria-label="Safe Dropship home">
-            <BrandMark />
-          </button>
-          <span className={`${badge} ml-1 hidden border border-amber-300/40 bg-amber-300/15 text-amber-200 md:inline-flex`}>
-            <Sparkles className="h-3 w-3" /> Ultra Premium Dropshipping
-          </span>
-        </div>
+            <button type="button" onClick={() => setVisualOpen(true)} title="Image search" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              <Camera className="h-4 w-4" />
+            </button>
+            <input
+              value={term}
+              onChange={event => setTerm(event.target.value)}
+              onPaste={event => {
+                const pasted = event.clipboardData.getData('text').trim()
+                if (!isProductUrl(pasted)) return
+                event.preventDefault()
+                runSearch(pasted)
+              }}
+              placeholder="Search a keyword, or paste any product URL — AliExpress, Alibaba, 1688, CJ, Banggood…"
+              className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-[14px] text-slate-800 outline-none placeholder:text-slate-400"
+              aria-label="Search products by keyword or product URL"
+            />
+            <button type="submit" className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold text-white sm:px-4" style={{ background: 'var(--sd-s)' }} title="Search">
+              <Search className="h-4 w-4" /> <span className="hidden sm:inline">Search</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (term.trim()) runSearch()
+                window.dispatchEvent(new Event('safedropship:open-ai'))
+              }}
+              className="flex items-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-bold text-white"
+              style={{ background: 'var(--sd-p)' }}
+              title="AI Product Finder"
+              aria-label="AI Product Finder"
+            >
+              <Sparkles className="h-4 w-4" /> <span className="hidden xl:inline">AI Finder</span>
+            </button>
+          </form>
 
-        <TrustTicker />
-
-        {/* Search */}
-        <form
-          onSubmit={event => { event.preventDefault(); runSearch() }}
-          className="order-last flex w-full flex-1 items-center gap-1 rounded-xl bg-white p-1 shadow-md lg:order-none lg:mx-2 lg:max-w-2xl"
-        >
-          <button type="button" onClick={() => setVisualOpen(true)} title="Image search" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800">
-            <Camera className="h-4 w-4" />
-          </button>
-          <input
-            value={term}
-            onChange={event => setTerm(event.target.value)}
-            placeholder="Search winning products by keyword, SKU, AliExpress / Alibaba / 1688 / CJ / DSers URL"
-            className="min-w-0 flex-1 bg-transparent px-1 text-[13px] text-slate-800 outline-none placeholder:text-slate-400"
-            aria-label="Search products"
-          />
-          <button type="submit" className="rounded-lg p-2 text-white" style={{ background: 'var(--sd-s)' }} title="Search">
-            <Search className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (term.trim()) runSearch()
-              window.dispatchEvent(new Event('safedropship:open-ai'))
-            }}
-            className="flex items-center gap-1 rounded-lg px-2.5 py-2 text-[11px] font-bold text-white"
-            style={{ background: 'var(--sd-p)' }}
-            title="AI Product Finder"
-          >
-            <Sparkles className="h-3.5 w-3.5" /> AI Finder
-          </button>
-        </form>
-
-        {/* Utility controls */}
-        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          {/* Utility controls */}
+          <div className="ml-auto flex min-w-0 items-center gap-1">
           <ThemeBadge />
 
           {user ? (
@@ -159,10 +161,17 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
             <HelpCircle className="h-5 w-5" />
           </MenuButton>
 
-          <MenuButton label="Language and currency" open={menu === 'locale'} onToggle={() => setMenu(menu === 'locale' ? null : 'locale')}>
+                    <MenuButton label="Language and currency" open={menu === 'locale'} onToggle={() => setMenu(menu === 'locale' ? null : 'locale')}>
             <Globe2 className="h-4 w-4" />
             <span className="hidden text-[11px] font-semibold sm:block">{language} · {currency}</span>
           </MenuButton>
+          </div>
+        </div>
+
+        {/* Supplier sources, right under the search bar */}
+        <div className="flex items-center gap-3 pb-2">
+          <div className="min-w-0 flex-1"><SupplierChips /></div>
+          <div className="hidden w-[260px] shrink-0 2xl:block"><TrustTicker /></div>
         </div>
       </div>
 

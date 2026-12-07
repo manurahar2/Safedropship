@@ -11,9 +11,9 @@
  * which only a server can fetch because the site sends no CORS headers.
  */
 
-export type LiveSupplierName = 'AliExpress' | 'Alibaba' | 'Made-in-China'
+export type LiveSupplierName = 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood'
 
-export const LIVE_SUPPLIER_NAMES: LiveSupplierName[] = ['AliExpress', 'Alibaba', 'Made-in-China']
+export const LIVE_SUPPLIER_NAMES: LiveSupplierName[] = ['AliExpress', 'Alibaba', 'Made-in-China', 'Banggood']
 
 /** One product read from a supplier page. */
 export type LiveRow = {
@@ -230,10 +230,55 @@ export function parseMadeInChina(html: string): LiveRow[] {
   return rows
 }
 
+/* --------------------------------------------------------------- Banggood */
+
+/**
+ * Banggood renders one product per line of its search page: the photo link, the
+ * product link ending in `-p-<id>.html`, the current and old `US$` price, the
+ * review count and the rating. Every field is copied from that line.
+ */
+export function parseBanggood(text: string): LiveRow[] {
+  if (isBlocked(text)) return []
+
+  const rows: LiveRow[] = []
+  const seen = new Set<string>()
+  for (const line of text.split('\n')) {
+    const head = /!\[Image \d+:\s*([^\]]{6,400})\]\((https:\/\/[^)\s]+)\)\]\((https:\/\/www\.banggood\.com\/[^)\s]*?-p-(\d+)\.html[^)\s]*)\)/.exec(line)
+    if (!head) continue
+    const [, rawTitle, image, url, id] = head
+    if (!id || seen.has(id)) continue
+
+    const tail = line.slice((head.index ?? 0) + head[0].length)
+    const prices = [...tail.matchAll(/US\$\s*([\d][\d,.]*)/g)].map(match => money(match[1])).filter(Boolean)
+    const price = prices[0] ?? 0
+    if (!price) continue
+    const wasPrice = prices.slice(1).find(value => value > price)
+    const rating = Number(/-reviews-p\d+\.html\)\s*([0-5]\.\d+)/.exec(line)?.[1])
+    const reviews = /\[(\d[\d,]*)\s+reviews?\]/i.exec(line)?.[1]
+    const title = decode(rawTitle)
+    if (title.length < 6) continue
+
+    seen.add(id)
+    rows.push({
+      id,
+      title,
+      image,
+      price,
+      wasPrice,
+      rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : undefined,
+      sold: reviews ? `${reviews} reviews` : undefined,
+      url: url.split('?')[0],
+      supplier: 'Banggood',
+    })
+  }
+  return rows
+}
+
 /** Parses one page for the supplier it belongs to. */
 export function parseSupplierPage(supplier: LiveSupplierName, text: string): LiveRow[] {
   if (supplier === 'Alibaba') return parseAlibaba(text)
   if (supplier === 'Made-in-China') return parseMadeInChina(text)
+  if (supplier === 'Banggood') return parseBanggood(text)
   return parseAliExpress(text)
 }
 

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { CollectionId, TrendProduct } from './catalog'
+import type { CollectionId, SupplierId, TrendProduct } from './catalog'
 import type { Palette } from './theme'
 
 export const CURRENCIES = [
@@ -46,6 +46,9 @@ export type PremiumContextValue = {
   query: string
   setQuery: (query: string) => void
   search: (term: string) => void
+  /** Supplier source chosen in the top bar or on the sourcing page. */
+  supplierFilter: SupplierId | 'all'
+  setSupplierFilter: (supplier: SupplierId | 'all') => void
   searchTick: number
   openProduct: (product: TrendProduct) => void
   openAppStore: (tab?: 'all' | 'installed') => void

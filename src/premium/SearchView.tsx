@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, X,
+  ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
-import { LIVE_SUPPLIERS, searchLive, type LiveResult } from './live'
-import type { SupplierId, TrendProduct } from './catalog'
-import { KEYS, useStored, type ImportedProduct } from './store'
+import { fetchSupplierUrl, searchLive, trendFromSource, type LiveResult, type LiveSupplierName } from './live'
+import { isProductUrl, type TrendProduct } from './catalog'
+import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
 import {
   applyPricing, estimateShipping, usePricingRule, type PricedProduct,
 } from './pricing'
+import { useStoreConnections } from './storeConnections'
+import { pushToShopify } from './shopify'
+import SupplierChips from './SupplierChips'
 
 type Sort = 'default' | 'margin' | 'cost' | 'sold'
 
 /**
- * The dedicated search page: the bar sits at the top and the live results sit
- * straight under it. The dashboard never fills with products — a search always
- * lands here, and clicking a product opens the supplier's own listing.
+ * The sourcing workspace: one search box for a keyword or a pasted product URL,
+ * the supplier sources right beside it, and every result as a card that states
+ * its unit cost, shipping, landed cost and expected profit before the seller
+ * stages it or publishes it to a store.
+ *
+ * Nothing on this page is generated: every row is read from a supplier page, and
+ * a supplier that cannot be read says why instead of filling the grid.
  */
 export default function SearchView() {
-  const { query, search, notify, fmt } = usePremium()
+  const { query, search, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
   const [term, setTerm] = useState(query)
-  const [supplier, setSupplier] = useState<SupplierId | 'all'>('all')
   const [sort, setSort] = useState<Sort>('default')
   const [singleUnit, setSingleUnit] = useState(false)
   const [result, setResult] = useState<LiveResult | null>(null)
@@ -29,11 +35,15 @@ export default function SearchView() {
   /* How old a cached reply was, worded when it arrived rather than on render. */
   const [ageLabel, setAgeLabel] = useState('')
   const [visible, setVisible] = useState(60)
+  const [pushing, setPushing] = useState('')
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
+  const { stores } = useStoreConnections()
   const latest = useRef(0)
 
-  const run = useCallback((keyword: string, only: SupplierId | 'all') => {
+  const supplier = (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all'
+
+  const run = useCallback((keyword: string, only: LiveSupplierName | 'all') => {
     const ticket = latest.current + 1
     latest.current = ticket
     /* The request starts on the next tick so the effect never sets state
@@ -42,6 +52,20 @@ export default function SearchView() {
       .then(() => {
         setLoading(true)
         setError('')
+        /* A pasted product URL is read as that exact page, not as a keyword. */
+        if (isProductUrl(keyword)) {
+          return fetchSupplierUrl(keyword).then(source => {
+            const product = trendFromSource(source)
+            return {
+              items: [product],
+              statuses: [{ supplier: source.supplier, count: 1, ok: true, message: 'read from the pasted product page' }],
+              fetchedAt: Date.now(),
+              source: 'browser' as const,
+              pagesRead: 1,
+              urlRead: source.url,
+            }
+          })
+        }
         return searchLive(keyword, { supplier: only })
       })
       .then(next => {
@@ -52,6 +76,7 @@ export default function SearchView() {
       })
       .catch(caught => {
         if (latest.current !== ticket) return
+        setResult(null)
         setError(caught instanceof Error ? caught.message : 'The supplier storefronts did not answer')
       })
       .finally(() => { if (latest.current === ticket) setLoading(false) })
@@ -87,13 +112,9 @@ export default function SearchView() {
   })
   const shown = sorted.slice(0, visible)
 
-  const importProduct = (product: TrendProduct) => {
-    if (imported.some(item => item.id === product.id)) {
-      notify(`${product.title} is already in your Import List`)
-      return
-    }
-    const priced = applyPricing(product, rule)
-    setImported(current => [{
+  /** Stages the listing in My Imports and returns the staged row. */
+  const stageProduct = (product: TrendProduct, priced: PricedProduct): ImportedProduct => {
+    const item: ImportedProduct = {
       id: product.id,
       title: product.title,
       image: product.image,
@@ -104,46 +125,102 @@ export default function SearchView() {
       url: product.url,
       description: `${product.title} — sourced from ${product.supplier} with blind-safe packaging and tracked delivery.`,
       importedAt: new Date().toISOString(),
-    }, ...current])
+    }
+    setImported(current => (current.some(entry => entry.id === product.id) ? current : [item, ...current]))
+    return item
+  }
+
+  const importProduct = (product: TrendProduct, priced: PricedProduct) => {
+    if (imported.some(item => item.id === product.id)) {
+      notify(`${product.title} is already in your Import List`)
+      return
+    }
+    stageProduct(product, priced)
     notify(`${product.title} added to Import List at ${fmt(priced.price)}`)
+  }
+
+  /**
+   * Push goes to the store that really authorized this account. Shopify publishes
+   * through the server; without a connected store the product is staged and the
+   * Connect store dialog opens, so nothing claims a push that did not happen.
+   */
+  const pushProduct = async (product: TrendProduct, priced: PricedProduct) => {
+    const item = stageProduct(product, priced)
+    const shopify = stores.find(entry => entry.platformId === 'shopify' && entry.oauth && entry.shop)
+    if (!shopify || !shopify.shop) {
+      notify(`${product.title} is in My Imports · connect Shopify to publish it`)
+      openStoreCenter('shopify')
+      return
+    }
+    if (priced.price <= 0) {
+      notify(`${product.title} has no supplier price on its page — set one in My Imports first`)
+      return
+    }
+    setPushing(product.id)
+    try {
+      const reply = await pushToShopify(shopify.shop, [{
+        id: item.id,
+        title: item.title,
+        description: (item.description ?? '').trim() || defaultDescription(item),
+        price: item.retail,
+        image: item.image,
+        sku: item.sku,
+      }])
+      if (reply.error || reply.failed > 0 || reply.pushed === 0) {
+        notify(`Push failed · ${reply.error ?? reply.results.find(result => result.error)?.error ?? 'Shopify rejected the product'}`)
+        return
+      }
+      setImported(current => current.map(entry => (
+        entry.id === item.id
+          ? { ...entry, store: shopify.name, push: { store: shopify.name, platformId: 'shopify', pushedAt: new Date().toISOString() } }
+          : entry
+      )))
+      notify(`Pushed to ${shopify.name} · ${product.title}`)
+    } finally {
+      setPushing('')
+    }
   }
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-[22px] font-extrabold leading-tight text-slate-900">Product Sourcing</h1>
+          <p className="text-[11.5px] text-slate-500">
+            Search a keyword or paste a supplier product URL. AliExpress, Alibaba, Made-in-China and Banggood are read live.
+          </p>
+        </div>
+        <button onClick={() => openStoreCenter('shopify')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">
+          <Store className="h-3.5 w-3.5" /> My Stores
+        </button>
+      </div>
+
       <form
         onSubmit={event => { event.preventDefault(); search(term) }}
-        className="sd-card sticky top-0 z-20 flex flex-wrap items-center gap-2 p-2.5"
+        className="sd-card sticky top-0 z-20 space-y-2 p-2.5"
       >
-        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-          <Search className="h-4 w-4 shrink-0 text-slate-400" />
-          <input
-            value={term}
-            onChange={event => setTerm(event.target.value)}
-            autoFocus
-            placeholder="Search any product — wireless earbuds, pet brush, LED projector…"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none placeholder:text-slate-400"
-            aria-label="Search products"
-          />
-          {term && (
-            <button type="button" onClick={() => setTerm('')} className="rounded p-0.5 text-slate-400 hover:text-slate-700" aria-label="Clear search">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <Search className="h-4 w-4 shrink-0 text-slate-400" />
+            <input
+              value={term}
+              onChange={event => setTerm(event.target.value)}
+              autoFocus
+              placeholder="Keyword (wireless earbuds) or product URL (aliexpress.com/item/…)"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none placeholder:text-slate-400"
+              aria-label="Search products by keyword or product URL"
+            />
+            {term && (
+              <button type="button" onClick={() => setTerm('')} className="rounded p-0.5 text-slate-400 hover:text-slate-700" aria-label="Clear search">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <button type="submit" className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>
+            <Search className="h-3.5 w-3.5" /> Search
+          </button>
         </div>
-        <select
-          value={supplier}
-          onChange={event => { setSupplier(event.target.value as SupplierId | 'all'); setVisible(60) }}
-          className="sd-input !w-auto !py-2 !text-[12px]"
-          aria-label="Supplier"
-        >
-          <option value="all">All live suppliers</option>
-          {LIVE_SUPPLIERS.map(id => (
-            <option key={id} value={id}>{id}</option>
-          ))}
-        </select>
-        <button type="submit" className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>
-          <Search className="h-3.5 w-3.5" /> Search
-        </button>
+        <SupplierChips tone="light" />
       </form>
 
       {/* Result head: the keyword, per-supplier reads, and what was actually read */}
@@ -157,6 +234,15 @@ export default function SearchView() {
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
             {loading ? 'reading…' : `${items.length} products`}
           </span>
+          {supplier !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSupplierFilter('all')}
+              className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
+            >
+              Source: {supplier} · clear
+            </button>
+          )}
           <button
             type="button"
             onClick={() => { setVisible(60); run(query.trim(), supplier) }}
@@ -178,12 +264,14 @@ export default function SearchView() {
         </div>
         {result && !loading && (
           <p className="mt-2 text-[11.5px] leading-snug text-slate-500">
-            {result.cached
-              ? `Served from cache (${ageLabel}): ${result.pagesRead} supplier pages${result.source === 'server' ? ' read by the server proxy' : ' read by this browser'}.`
-              : result.source === 'server'
-                ? `The server proxy read ${result.pagesRead} supplier pages on AliExpress, Alibaba and Made-in-China.`
-                : `This browser read ${result.pagesRead} supplier pages on its own${result.proxyNote ? ` — the server proxy was unavailable (${result.proxyNote})` : ''}. The public page reader allows about 20 page reads a minute, so only the first pages of a keyword arrive; the server proxy reads more.`}
-            {' '}Every other supplier site answers automated reads with a login or captcha wall, so its listings are not in this list — open the site and search there instead.
+            {result.urlRead
+              ? `Read the page you pasted: ${result.urlRead}. The title, photo and price are copied from that listing.`
+              : result.cached
+                ? `Served from cache (${ageLabel}): ${result.pagesRead} supplier pages${result.source === 'server' ? ' read by the server proxy' : ' read by this browser'}.`
+                : result.source === 'server'
+                  ? `The server proxy read ${result.pagesRead} supplier pages on AliExpress, Alibaba, Made-in-China and Banggood.`
+                  : `This browser read ${result.pagesRead} supplier pages on its own${result.proxyNote ? ` — the server proxy was unavailable (${result.proxyNote})` : ''}.`}
+            {' '}DHgate, Temu, 1688, Global Sources, LightInTheBox, CJ Dropshipping, Spocket and Zendrop block automated reads, so their live listings are not in this list — paste one of their product URLs to read that page.
           </p>
         )}
       </div>
@@ -218,10 +306,10 @@ export default function SearchView() {
       )}
 
       {loading && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
           {Array.from({ length: 15 }, (_, index) => (
             <div key={index} className="sd-card animate-pulse overflow-hidden">
-              <div className="h-40 bg-slate-100" />
+              <div className="h-44 bg-slate-100" />
               <div className="space-y-1.5 p-2.5">
                 <div className="h-2.5 w-full rounded bg-slate-100" />
                 <div className="h-2.5 w-2/3 rounded bg-slate-100" />
@@ -233,7 +321,7 @@ export default function SearchView() {
       )}
 
       {!loading && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
           {shown.map(({ product, priced, landed }) => (
             <ResultCard
               key={product.id}
@@ -242,7 +330,11 @@ export default function SearchView() {
               landed={landed}
               fmt={fmt}
               imported={imported.some(item => item.id === product.id)}
-              onImport={() => importProduct(product)}
+              pushed={imported.find(item => item.id === product.id)?.push?.store ?? ''}
+              pushing={pushing === product.id}
+              onOpen={() => openProduct(product)}
+              onImport={() => importProduct(product, priced)}
+              onPush={() => void pushProduct(product, priced)}
             />
           ))}
         </div>
@@ -263,9 +355,9 @@ export default function SearchView() {
           <p className="max-w-xl text-[12px] leading-relaxed text-slate-500">
             {error
               ? `${error}. Wait a moment and press Refresh results.`
-              : supplier === 'Made-in-China'
-                ? 'Made-in-China is read by the server proxy only, and that proxy is not available right now. Choose “All live suppliers” to read AliExpress instead.'
-                : 'Try a shorter keyword, or press Refresh results.'}
+              : supplier === 'Made-in-China' || supplier === 'Banggood'
+                ? `${supplier} is read by the server proxy. Choose “All suppliers” to read the other live sources as well, or paste a product URL.`
+                : 'Try a shorter keyword, paste a product URL, or press Refresh results.'}
           </p>
         </div>
       )}
@@ -285,27 +377,41 @@ export default function SearchView() {
   )
 }
 
-function ResultCard({ product, priced, landed, fmt, imported, onImport }: {
+function MoneyRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <dt className="text-[10.5px] text-slate-500">{label}</dt>
+      <dd className={`text-[11.5px] ${strong ? 'font-bold text-emerald-700' : 'font-semibold text-slate-800'}`}>{value}</dd>
+    </div>
+  )
+}
+
+function ResultCard({ product, priced, landed, fmt, imported, pushed, pushing, onOpen, onImport, onPush }: {
   product: TrendProduct
   priced: PricedProduct
   landed: number
   fmt: (value: number) => string
   imported: boolean
+  pushed: string
+  pushing: boolean
+  onOpen: () => void
   onImport: () => void
+  onPush: () => void
 }) {
-  /* The whole card opens the supplier's own page for this exact product. */
+  /* The photo, the title and the supplier badge open the supplier's own page. */
   const openSupplier = () => {
     if (product.url) window.open(product.url, '_blank', 'noopener,noreferrer')
   }
+  const priceKnown = product.cost > 0
 
   return (
-    <article className="sd-card group flex flex-col overflow-hidden">
+    <article className="sd-card sd-card-hover group flex flex-col overflow-hidden">
       <div
         role="link"
         tabIndex={0}
         onClick={openSupplier}
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSupplier() } }}
-        className="relative block h-40 cursor-pointer overflow-hidden bg-slate-100"
+        className="relative block h-44 cursor-pointer overflow-hidden bg-slate-100"
         title={product.url ? `Open this product on ${product.supplier}` : product.title}
       >
         <img
@@ -315,23 +421,24 @@ function ResultCard({ product, priced, landed, fmt, imported, onImport }: {
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
           onError={event => { (event.currentTarget as HTMLImageElement).style.opacity = '0' }}
         />
-        <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/90 px-1.5 py-0.5 text-[10px] font-bold text-white">{product.supplier}</span>
+        <span className="absolute left-1.5 top-1.5 rounded-md bg-slate-900/90 px-1.5 py-0.5 text-[10px] font-bold text-white">{product.supplier}</span>
         {product.moqUnits && (
           <span
-            className="absolute right-1.5 top-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800"
+            className="absolute right-1.5 top-1.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800"
             title="This supplier sells in wholesale quantities; the price is per unit"
           >
             MOQ {product.moqUnits}
           </span>
         )}
         {product.url && (
-          <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+          <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
             Open <ExternalLink className="h-2.5 w-2.5" />
           </span>
         )}
       </div>
+
       <div className="flex flex-1 flex-col p-2.5">
-        <button onClick={openSupplier} className="line-clamp-2 min-h-[32px] text-left text-[12.5px] font-semibold leading-snug text-slate-900 hover:underline">
+        <button onClick={onOpen} className="line-clamp-2 min-h-[32px] text-left text-[12.5px] font-semibold leading-snug text-slate-900 hover:underline">
           {product.title}
         </button>
         <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
@@ -340,21 +447,39 @@ function ResultCard({ product, priced, landed, fmt, imported, onImport }: {
             : <span className="text-slate-400">{product.specs[2]?.value ?? 'MOQ 1 unit'}</span>}
           {product.orders > 0 && <span>· {product.orders.toLocaleString('en-US')} sold</span>}
         </div>
-        <div className="mt-1 text-[10.5px] leading-tight text-slate-500" title="Supplier cost, supplier cost plus estimated shipping, and net profit after marketplace fees">
-          cost {fmt(product.cost)} · landed ~{fmt(landed)}
-          <br />
-          net {fmt(priced.profit)} ({priced.margin}%)
-        </div>
-        <div className="mt-auto flex items-center justify-between gap-1 pt-2">
-          <span className="text-[15px] font-extrabold text-slate-900" title="Suggested resale price from your pricing rule">
-            {fmt(priced.price)}
+
+        {/* Unit economics, one labelled line each — the CJ-style decision block. */}
+        <dl className="mt-2 space-y-0.5 rounded-lg bg-slate-50 px-2 py-1.5" title="Supplier unit price, estimated supplier shipping, the landed cost and the profit after marketplace fees">
+          <MoneyRow label="Unit price" value={priceKnown ? fmt(product.cost) : 'not published'} />
+          <MoneyRow label="Shipping (est.)" value={priceKnown ? fmt(landed - product.cost) : '—'} />
+          <MoneyRow label="Landed cost" value={priceKnown ? fmt(landed) : '—'} />
+          <MoneyRow label="Est. profit" value={priceKnown ? `${fmt(priced.profit)} · ${priced.margin}%` : '—'} strong={priceKnown} />
+        </dl>
+
+        <div className="mt-2 flex items-baseline justify-between gap-1">
+          <span className="text-[9.5px] font-bold uppercase tracking-wide text-slate-400">Sell at</span>
+          <span className="text-[16px] font-extrabold text-slate-900" title="Suggested resale price from your pricing rule">
+            {priced.price > 0 ? fmt(priced.price) : '—'}
           </span>
+        </div>
+
+        <div className="mt-auto space-y-1.5 pt-2">
           <button
             onClick={onImport}
-            className={`sd-btn !py-1 !text-[11px] ${imported ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-primary text-white'}`}
+            className={`sd-btn w-full !py-1.5 !text-[11px] ${imported ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-primary text-white'}`}
             style={imported ? undefined : { background: 'var(--sd-s)' }}
           >
-            {imported ? <><CheckCircle2 className="h-3 w-3" /> Added</> : <><Plus className="h-3 w-3" /> Import</>}
+            {imported ? <><CheckCircle2 className="h-3 w-3" /> In Import List</> : <><Plus className="h-3 w-3" /> Add to Import List</>}
+          </button>
+          <button
+            onClick={onPush}
+            disabled={pushing}
+            className="sd-btn sd-btn-ghost w-full !py-1.5 !text-[11px]"
+            title={pushed ? `Already pushed to ${pushed}` : 'Publish this product to your connected store'}
+          >
+            {pushing
+              ? <><Loader2 className="h-3 w-3 animate-spin" /> Pushing…</>
+              : <><Store className="h-3 w-3" /> {pushed ? `Pushed to ${pushed}` : 'Push to Store'}</>}
           </button>
         </div>
       </div>

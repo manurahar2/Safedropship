@@ -16,7 +16,9 @@ export type CollectionId =
 
 export type MarketId = 'USA' | 'UK' | 'Canada' | 'Australia' | 'Europe'
 export type SupplierId =
-  | 'AliExpress' | 'Alibaba' | 'Made-in-China' | '1688' | 'CJ Dropshipping' | 'DSers' | 'China Direct Factories'
+  | 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood' | '1688' | 'DHgate' | 'Temu'
+  | 'LightInTheBox' | 'Global Sources' | 'CJ Dropshipping' | 'Spocket' | 'Zendrop'
+  | 'DSers' | 'China Direct Factories'
 
 export type TrendProduct = {
   id: string
@@ -90,15 +92,17 @@ const MARKET_BADGES: Record<MarketId, string> = {
   USA: 'USA Hot', UK: 'UK Top', Canada: 'CA Trending', Australia: 'AU Viral', Europe: 'EU Viral',
 }
 
-const SUPPLIER_CONNECTORS: Record<SupplierId, string> = {
+const SUPPLIER_CONNECTORS: Partial<Record<SupplierId, string>> = {
   AliExpress: '/api/suppliers/aliexpress/products',
   Alibaba: '/api/suppliers/alibaba/products',
   'Made-in-China': '/api/live-search',
+  Banggood: '/api/live-search',
   '1688': '/api/suppliers/1688/products',
   'CJ Dropshipping': '/api/suppliers/cj/products',
   DSers: '/api/suppliers/dsers/products',
   'China Direct Factories': '/api/suppliers/direct/products',
 }
+const connectorFor = (supplier: SupplierId) => SUPPLIER_CONNECTORS[supplier] ?? '/api/live-search'
 
 const MARGIN_BADGES = ['Best Seller', 'Hot Pick', 'Viral', 'High Margin', 'Top Rated']
 
@@ -146,7 +150,7 @@ export function buildProduct(index: number): TrendProduct {
     collections,
     supplier,
     supplierSku: `SD-${supplier.replace(/[^A-Z]/g, '').slice(0, 2)}-${String(index + 1).padStart(5, '0')}`,
-    connector: SUPPLIER_CONNECTORS[supplier],
+    connector: connectorFor(supplier),
     cost,
     retail,
     marginPct,
@@ -197,8 +201,16 @@ export type CatalogFilters = {
 const supplierHosts: { host: RegExp; supplier: SupplierId }[] = [
   { host: /aliexpress/i, supplier: 'AliExpress' },
   { host: /alibaba/i, supplier: 'Alibaba' },
+  { host: /made-in-china/i, supplier: 'Made-in-China' },
+  { host: /banggood/i, supplier: 'Banggood' },
   { host: /1688/i, supplier: '1688' },
-  { host: /cjdrop|cjdropshipping/i, supplier: 'CJ Dropshipping' },
+  { host: /dhgate/i, supplier: 'DHgate' },
+  { host: /temu/i, supplier: 'Temu' },
+  { host: /lightinthebox/i, supplier: 'LightInTheBox' },
+  { host: /globalsources/i, supplier: 'Global Sources' },
+  { host: /cjdropshipping|cjdrop/i, supplier: 'CJ Dropshipping' },
+  { host: /spocket/i, supplier: 'Spocket' },
+  { host: /zendrop/i, supplier: 'Zendrop' },
   { host: /dsers/i, supplier: 'DSers' },
 ]
 
@@ -214,8 +226,16 @@ export function supplierFromQuery(query: string): SupplierId | null {
 const URL_FEEDS: { host: RegExp; label: string; supplier: SupplierId | null }[] = [
   { host: /aliexpress\./i, label: 'AliExpress', supplier: 'AliExpress' },
   { host: /alibaba\./i, label: 'Alibaba', supplier: 'Alibaba' },
+  { host: /made-in-china\./i, label: 'Made-in-China', supplier: 'Made-in-China' },
+  { host: /banggood\./i, label: 'Banggood', supplier: 'Banggood' },
   { host: /1688\./i, label: '1688', supplier: '1688' },
+  { host: /dhgate\./i, label: 'DHgate', supplier: 'DHgate' },
+  { host: /temu\./i, label: 'Temu', supplier: 'Temu' },
+  { host: /lightinthebox\./i, label: 'LightInTheBox', supplier: 'LightInTheBox' },
+  { host: /globalsources\./i, label: 'Global Sources', supplier: 'Global Sources' },
   { host: /cjdropshipping\.|cjdrop\./i, label: 'CJ Dropshipping', supplier: 'CJ Dropshipping' },
+  { host: /spocket\./i, label: 'Spocket', supplier: 'Spocket' },
+  { host: /zendrop\./i, label: 'Zendrop', supplier: 'Zendrop' },
   { host: /dsers\./i, label: 'DSers', supplier: 'DSers' },
   { host: /amazon\.|amzn\./i, label: 'Amazon', supplier: null },
 ]
@@ -233,7 +253,7 @@ export type UrlSearchMeta = { label: string; host: string; supplier: SupplierId 
 export function isProductUrl(query: string): boolean {
   const raw = query.trim()
   if (!raw) return false
-  return /^(https?:\/\/)?(www\.)?(m\.)?(aliexpress|alibaba|1688|cjdropshipping|cjdrop|dsers|amazon|amzn)\.[a-z0-9.]+/i.test(raw)
+  return /^(https?:\/\/)?(www\.)?(m\.)?(aliexpress|alibaba|1688|cjdropshipping|cjdrop|dsers|amazon|amzn|made-in-china|banggood|dhgate|temu|lightinthebox|globalsources|spocket|zendrop)\.[a-z0-9.]+/i.test(raw)
 }
 
 /** Pulls the supplier feed, host and a readable product title out of a pasted URL. */
@@ -292,7 +312,7 @@ export function buildSearchProduct(query: string, index: number): TrendProduct {
     collections: ['in-demand', 'new-arrival'],
     supplier,
     supplierSku: `SD-${supplier.replace(/[^A-Z]/g, '').slice(0, 2)}-Q${String(index + 1).padStart(4, '0')}`,
-    connector: SUPPLIER_CONNECTORS[supplier],
+    connector: connectorFor(supplier),
     specs: [
       { label: 'Source', value: meta ? `${meta.label} URL import` : 'AI keyword match' },
       ...base.specs.slice(1),
