@@ -24,97 +24,13 @@ import { listDocuments } from './_firestore.js'
 import { appMeta } from './_supplierApps.js'
 import {
   SUPPLIERS, searchSupplier,
-  type LiveSupplierId, type SupplierId, type SupplierStatus, type SourcedProduct,
+  type SupplierId, type SupplierStatus, type SourcedProduct,
 } from './_suppliers.js'
-import { runLiveSearch } from './_liveSearch.js'
 import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
-import { LIVE_SUPPLIER_NAMES, type LiveRow, type LiveSupplierName } from './_liveParse.js'
+import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
 import { rankRows } from '../src/premium/relevance.js'
-
-/** The live page search names its suppliers, the adapters use ids. */
-const LIVE_IDS: Record<LiveSupplierName, LiveSupplierId> = {
-  'AliExpress': 'aliexpress',
-  'Alibaba': 'alibaba',
-  '1688': '1688',
-  'CJ Dropshipping': 'cj',
-  'Made-in-China': 'made-in-china',
-  'Banggood': 'banggood',
-  'LightInTheBox': 'lightinthebox',
-  'DHgate': 'dhgate',
-  'Temu': 'temu',
-  'Global Sources': 'global-sources',
-  'Spocket': 'spocket',
-  'Zendrop': 'zendrop',
-}
-
-/** The live-search supplier that answers for an adapter id, when there is one. */
-const LIVE_NAMES: Partial<Record<SupplierId, LiveSupplierName>> = {
-  aliexpress: 'AliExpress',
-  alibaba: 'Alibaba',
-  '1688': '1688',
-  cj: 'CJ Dropshipping',
-}
-
-/** One live-search row as a sourcing result, keeping every published field as-is. */
-const fromLiveRow = (row: LiveRow): SourcedProduct => {
-  const supplier = LIVE_IDS[row.supplier]
-  const moq = row.moq ? Number(String(row.moq).replace(/[^0-9.]/g, '')) : 0
-  return {
-    id: `${supplier}-${row.id || row.url}`,
-    title: row.title,
-    image: row.image,
-    images: row.image ? [row.image] : [],
-    supplier,
-    supplierLabel: row.supplier,
-    price: row.price,
-    shipping: 0,
-    moq: Number.isFinite(moq) && moq > 0 ? moq : undefined,
-    rating: row.rating,
-    sold: row.sold,
-    variants: [],
-    url: row.url,
-    live: true,
-  }
-}
-
-/**
- * One page-reading pass for a keyword, mapped onto sourcing results. Extracted so
- * the handler can repeat it when the reader drops every page of the first pass.
- */
-async function livePass(
-  options: { q: string; supplier: LiveSupplierName | 'all' },
-  allowed: Set<LiveSupplierName>,
-  query: string,
-): Promise<{ relevant: SourcedProduct[]; statuses: SupplierStatus[] }> {
-  const live = await runLiveSearch(options).catch(() => null)
-  if (!live) return { relevant: [], statuses: [] }
-
-  const usable = live.items.filter(row => allowed.has(row.supplier) && row.title && row.url)
-  /* A supplier that answered with only its keyword page is not a product: those
-     rows are dropped unless that page is all the keyword got. */
-  const products = usable.filter(row => !row.collection)
-  const rows = products.length > 0 ? products : usable
-  const seenLive = new Set<string>()
-  const mapped: SourcedProduct[] = []
-  for (const row of rows) {
-    if (seenLive.has(row.url)) continue
-    seenLive.add(row.url)
-    mapped.push(fromLiveRow(row))
-  }
-
-  const statuses: SupplierStatus[] = live.statuses
-    .filter(status => allowed.has(status.supplier))
-    .map(status => ({
-      id: LIVE_IDS[status.supplier],
-      label: status.supplier,
-      ok: status.count > 0,
-      mode: status.count > 0 ? 'live' as const : 'catalog' as const,
-      message: status.message,
-      results: status.count,
-    }))
-
-  return { relevant: rankRows(mapped, query), statuses }
-}
+/* The live row mapping and one reading pass are shared with /api/discover-products. */
+import { LIVE_NAMES, livePass } from './_liveResults.js'
 
 type Body = {
   q?: string

@@ -3,13 +3,20 @@
  *
  * Signed-in only. Runs a small set of category queries against every supplier
  * adapter using the deployment's own credentials, then keeps only rows that fit
- * the tab and returns them cheapest-first. Nothing here needs a customer key; when
- * a supplier has no keys the app falls back to its verified catalogue.
+ * the tab and returns them cheapest-first. Nothing here needs a customer key.
+ *
+ * Without supplier API keys every adapter answers with a catalogue status and no
+ * rows, which used to leave all three tabs empty. An empty tab is now answered by
+ * the page-reading live search (`_liveResults.ts`, the same job behind
+ * /api/live-search), so each tab shows real supplier pages either way.
  */
 
 import { send, type ApiRequest, type ApiResponse } from './_http.js'
 import { requireUser } from './_auth.js'
 import { searchSupplier, type SourcedProduct, type SupplierId } from './_suppliers.js'
+import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
+import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
+import { livePass } from './_liveResults.js'
 
 type Tab = 'high-demanding' | 'top-trending' | 'top-rated'
 
@@ -42,7 +49,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     send(res, 405, { ok: false, error: 'Use GET.' })
     return
   }
-  if (!(await requireUser(req, res))) return
+  const user = await requireUser(req, res)
+  if (!user) return
 
   const requested = String(req.query?.tab ?? '').trim() as Tab
   const tab = TABS.includes(requested) ? requested : 'high-demanding'
@@ -69,6 +77,65 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     merged.push({ ...item, demandIndex: score, priceTotal: total(item) })
   }
 
+  let source: 'adapters' | 'live' = 'adapters'
+
+  if (merged.length === 0) {
+    const liveOptions = (query: string) => ({ q: query, supplier: 'all' as const })
+
+    /* The fallback spends the deployment's reader allowance, so it is charged to
+       the caller's budget once and exempt for a keyword the cache already holds —
+       exactly like /api/search-products. */
+    if (!(await isCachedKeyword(liveOptions(queries[0])))) {
+      const quota = await takeSearch(user.uid)
+      if (!quota.allowed) {
+        res.setHeader('Retry-After', String(quota.retryAfterSeconds))
+        send(res, 429, {
+          ok: false,
+          tab,
+          rateLimited: true,
+          error: quotaMessage(quota),
+          retryAfterSeconds: quota.retryAfterSeconds,
+          results: [],
+          total: 0,
+          cheapest: null,
+        })
+        return
+      }
+    }
+
+    const allowed = new Set<LiveSupplierName>(LIVE_SUPPLIER_NAMES)
+    const seenLive = new Set<string>()
+    const pool: (SourcedProduct & { demandIndex: number | null })[] = []
+
+    /* The tab has two category phrases; the first that answers is enough, so one
+       tab never spends two full page reads. */
+    for (const query of queries) {
+      if (pool.length > 0) break
+      const pass = await livePass(liveOptions(query), allowed, query)
+      for (const item of pass.relevant) {
+        const key = `${item.supplier}:${item.id}`
+        if (seenLive.has(key)) continue
+        seenLive.add(key)
+        pool.push({ ...item, demandIndex: demandScore(item) })
+      }
+    }
+
+    if (pool.length > 0) {
+      source = 'live'
+      /* A tab rule can only be applied to what the pages publish: a live row often
+         carries no rating or sold count. Prefer the rows that meet the rule and
+         fall back to every live row when none does, so a tab is never blank. */
+      const preferred = tab === 'top-rated'
+        ? pool.filter(item => (item.rating ?? 0) >= 4.7)
+        : tab === 'high-demanding'
+          ? pool.filter(item => (item.demandIndex ?? 0) >= 40)
+          : pool
+      for (const item of preferred.length > 0 ? preferred : pool) {
+        merged.push({ ...item, priceTotal: total(item) })
+      }
+    }
+  }
+
   /* An unpublished price is not a cheap deal, so unpriced rows follow the priced
      ones instead of leading a cheapest-first list. */
   const unpriced = (item: { price: number }) => (item.price > 0 ? 0 : 1)
@@ -77,6 +144,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   send(res, 200, {
     ok: true,
     tab,
+    source,
     results: merged.slice(0, 48),
     total: merged.length,
     cheapest: merged[0]?.priceTotal ?? null,
