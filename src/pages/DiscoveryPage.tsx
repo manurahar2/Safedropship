@@ -46,6 +46,8 @@ const META: Record<DiscoveryTab, {
 
 const currency = (value: number) => `$${(Number.isFinite(value) ? value : 0).toFixed(2)}`
 const landed = (item: DiscoveryItem) => item.priceTotal ?? item.price + item.shipping
+/** Suppliers like CJ and DHgate can publish a page without a price. */
+const priced = (item: DiscoveryItem) => item.price > 0
 const suggestedPrice = (item: DiscoveryItem) => Math.max(0.99, Math.round((item.price * 3 + item.shipping + 3) * 100) / 100)
 
 /** Catalogue fallback so a tab is never empty when the live feeds are quiet. */
@@ -95,7 +97,7 @@ export default function DiscoveryPage({ tab, notify = () => undefined }: { tab: 
         seen.add(key)
         return true
       })
-      .sort((a, b) => landed(a) - landed(b))
+      .sort((a, b) => Number(!priced(a)) - Number(!priced(b)) || landed(a) - landed(b))
   }, [live, tab])
 
   const importItem = (item: DiscoveryItem) => {
@@ -146,16 +148,18 @@ export default function DiscoveryPage({ tab, notify = () => undefined }: { tab: 
                     ? <img src={item.image} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
                     : <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-500">No photo</div>}
                   <span className={`absolute left-2 top-2 rounded-full border bg-navy-950/85 px-2 py-0.5 text-[9px] font-bold ${meta.tone}`}>
-                    {index === 0 ? 'Cheapest Deal' : meta.badge}
+                    {index === 0 && priced(item) ? 'Cheapest Deal' : meta.badge}
                   </span>
-                  {index === 0 && (
+                  {index === 0 && priced(item) && (
                     <span className="absolute right-2 top-2 rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-bold text-navy-950">Lowest Price</span>
                   )}
                 </div>
                 <div className="flex flex-1 flex-col p-3.5">
                   <div className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug">{item.title}</div>
                   <div className="mt-2 flex items-baseline justify-between">
-                    <span className="text-base font-extrabold">{currency(item.price)}</span>
+                    {priced(item)
+                      ? <span className="text-base font-extrabold">{currency(item.price)}</span>
+                      : <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">Price on supplier page</span>}
                     <span className="text-[10px] text-slate-400">{item.shipping > 0 ? `+ ${currency(item.shipping)} shipping` : 'free shipping'}</span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
@@ -164,7 +168,9 @@ export default function DiscoveryPage({ tab, notify = () => undefined }: { tab: 
                     {typeof item.demandIndex === 'number' ? <span>· demand {item.demandIndex}/100</span> : item.sold ? <span>· {item.sold}</span> : null}
                     {!item.live && <span>· catalog</span>}
                   </div>
-                  <div className="mt-2 text-[10px] text-emerald-400">Est. margin {currency(margin)} at {currency(suggestedPrice(item))}</div>
+                  {priced(item)
+                    ? <div className="mt-2 text-[10px] text-emerald-400">Est. margin {currency(margin)} at {currency(suggestedPrice(item))}</div>
+                    : <div className="mt-2 text-[10px] text-slate-500">Open the supplier page to see its price</div>}
                   <span className="mt-3 rounded-lg maroon-btn py-2 text-center text-[11px] font-bold text-white">View details & import</span>
                 </div>
               </button>

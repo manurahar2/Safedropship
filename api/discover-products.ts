@@ -69,7 +69,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     merged.push({ ...item, demandIndex: score, priceTotal: total(item) })
   }
 
-  merged.sort((a, b) => a.priceTotal - b.priceTotal)
+  /* An unpublished price is not a cheap deal, so unpriced rows follow the priced
+     ones instead of leading a cheapest-first list. */
+  const unpriced = (item: { price: number }) => (item.price > 0 ? 0 : 1)
+  merged.sort((a, b) => unpriced(a) - unpriced(b) || a.priceTotal - b.priceTotal)
 
   send(res, 200, {
     ok: true,

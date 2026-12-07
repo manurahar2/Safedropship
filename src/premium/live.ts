@@ -217,6 +217,11 @@ function suggestedRetail(cost: number): number {
 /** A live row in the shape the cards, filters and pricing engine already read. */
 export function toTrendProduct(row: Row): TrendProduct {
   const image = proxiedImage(row.image)
+  /* Some suppliers (CJ, DHgate, Zendrop) publish a product page without a price.
+     A cost of zero is kept as zero so the card can say “price on supplier page”
+     instead of inventing a retail price and a margin from nothing. */
+  const cost = Number(row.price) > 0 ? Number(row.price) : 0
+  const retail = cost > 0 ? suggestedRetail(cost) : 0
   return {
     id: `live-${supplierCode(row.supplier)}-${row.id}`,
     index: hash(row.id) % 97,
@@ -229,9 +234,9 @@ export function toTrendProduct(row: Row): TrendProduct {
     supplier: row.supplier,
     supplierSku: supplierSku(row),
     connector: 'live',
-    cost: row.price,
-    retail: suggestedRetail(row.price),
-    marginPct: Math.round((suggestedRetail(row.price) / row.price - 1) * 100) / 100,
+    cost,
+    retail,
+    marginPct: cost > 0 ? Math.round((retail / cost - 1) * 100) / 100 : 0,
     deliveryDays: [9, 14],
     weightGrams: 0,
     rating: row.rating ?? 0,

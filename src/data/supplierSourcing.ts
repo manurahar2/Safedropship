@@ -164,9 +164,14 @@ export async function searchSourcing(
     // Installed-only mode never pads the grid with suppliers the customer has not
     // installed, so the badges and sorting stay truthful.
     const landed = (item: SourcedProduct) => item.price + item.shipping
+    /* A supplier that publishes no price (CJ, DHgate, Zendrop) is not free: those
+       rows sort after every priced one, matching the deployed route. */
+    const unpriced = (item: SourcedProduct) => (item.price > 0 ? 0 : 1)
+    const cheapestFirst = (a: SourcedProduct, b: SourcedProduct) =>
+      unpriced(a) - unpriced(b) || landed(a) - landed(b)
     const merged = installedOnly
-      ? [...live].sort((a, b) => landed(a) - landed(b))
-      : [...live, ...local].sort((a, b) => landed(a) - landed(b))
+      ? [...live].sort(cheapestFirst)
+      : [...live, ...local].sort(cheapestFirst)
     const message = (payload as { message?: string }).message
     return {
       results: merged,

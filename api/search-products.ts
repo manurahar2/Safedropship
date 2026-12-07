@@ -255,9 +255,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   // Mandatory rule: total landed cost (item + shipping) ascending, every supplier
-  // mixed together, so the absolute cheapest product is always first.
+  // mixed together, so the absolute cheapest product is always first. A listing
+  // whose supplier publishes no price is not a $0 product: it goes after every
+  // priced row, because its cost can only be seen on the supplier page.
   const landed = (item: SourcedProduct) => Math.round((item.price + item.shipping) * 100) / 100
-  finalResults.sort((a, b) => landed(a) - landed(b))
+  const unpriced = (item: SourcedProduct) => (item.price > 0 ? 0 : 1)
+  finalResults.sort((a, b) => unpriced(a) - unpriced(b) || landed(a) - landed(b))
 
   send(res, 200, {
     ok: true,

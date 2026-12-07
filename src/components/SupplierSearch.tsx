@@ -232,7 +232,9 @@ export default function SupplierSearch({ notify, onImported, guard, initialQuery
               <div className="p-3.5 flex flex-col flex-1">
                 <div className="text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem]">{item.title}</div>
                 <div className="flex items-baseline justify-between mt-2">
-                  <span className="text-base font-extrabold">{currency(item.price)}</span>
+                  {item.price > 0
+                    ? <span className="text-base font-extrabold">{currency(item.price)}</span>
+                    : <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">Price on supplier page</span>}
                   <span className="text-[10px] text-slate-400">
                     {item.shipping > 0 ? `+ ${currency(item.shipping)} shipping` : 'free shipping'}
                   </span>
@@ -315,7 +317,7 @@ function ProductDetail({ item, imported, onClose, onImport }: { item: SourcedPro
 
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Supplier cost" value={currency(item.price)} />
+              <Field label="Supplier cost" value={item.price > 0 ? currency(item.price) : 'On supplier page'} />
               <Field label="Supplier shipping" value={item.shipping > 0 ? currency(item.shipping) : 'Free'} />
               <Field label="MOQ" value={item.moq ? String(item.moq) : '—'} />
               <Field label="Rating" value={item.rating ? `★ ${item.rating.toFixed(1)}` : '—'} />

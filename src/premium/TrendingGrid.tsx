@@ -100,19 +100,24 @@ export default function TrendingGrid() {
   const importProduct = (product: TrendProduct) => {
     if (imported.some(item => item.id === product.id)) { notify(`${product.title} is already in your Import List`); return }
     const priced = applyPricing(product, rule)
+    /* An unpriced listing imports with its price unset rather than with a figure
+       the card never showed. */
+    const retail = product.cost > 0 ? priced.price : 0
     setImported(current => [{
       id: product.id,
       title: product.title,
       image: product.image,
       cost: product.cost,
-      retail: priced.price,
+      retail,
       supplier: product.supplier,
       sku: product.supplierSku,
       url: product.url,
       description: `${product.title} — sourced from ${product.supplier} with blind-safe packaging and tracked delivery.`,
       importedAt: new Date().toISOString(),
     }, ...current])
-    notify(`${product.title} added to Import List at ${fmt(priced.price)}`)
+    notify(retail > 0
+      ? `${product.title} added to Import List at ${fmt(retail)}`
+      : `${product.title} added to Import List — set your price after opening the supplier page`)
   }
 
   const rows = useMemo<Row[]>(() => {
@@ -120,11 +125,15 @@ export default function TrendingGrid() {
       .map(product => ({ product, priced: applyPricing(product, rule), lane: bestLane(product, shipFrom, shipTo) }))
       .filter((row): row is Row => Boolean(row.lane) && (minRating === 0 || row.product.rating >= minRating))
 
-    if (sort === 'deal') priced.sort((a, b) => dealScore(b) - dealScore(a))
-    else if (sort === 'shipping') priced.sort((a, b) => a.lane.days - b.lane.days)
-    else if (sort === 'margin') priced.sort((a, b) => b.priced.margin - a.priced.margin)
-    else if (sort === 'cost') priced.sort((a, b) => a.product.cost - b.product.cost)
-    else priced.sort((a, b) => b.product.orders - a.product.orders)
+    /* A listing that publishes no price cannot be compared on cost — the supplier
+       page has to be opened for that. Those rows sit after every priced row in
+       every sort order instead of winning at “$0”. */
+    const unpriced = (row: Row) => (row.product.cost > 0 ? 0 : 1)
+    if (sort === 'deal') priced.sort((a, b) => unpriced(a) - unpriced(b) || dealScore(b) - dealScore(a))
+    else if (sort === 'shipping') priced.sort((a, b) => unpriced(a) - unpriced(b) || a.lane.days - b.lane.days)
+    else if (sort === 'margin') priced.sort((a, b) => unpriced(a) - unpriced(b) || b.priced.margin - a.priced.margin)
+    else if (sort === 'cost') priced.sort((a, b) => unpriced(a) - unpriced(b) || a.product.cost - b.product.cost)
+    else priced.sort((a, b) => unpriced(a) - unpriced(b) || b.product.orders - a.product.orders)
 
     return priced.slice(0, visible)
   }, [feed.items, shipFrom, shipTo, minRating, sort, visible, rule])
@@ -334,6 +343,7 @@ function ProductCard({ row, onImport, imported, fmt }: {
   fmt: (value: number) => string
 }) {
   const { product, priced, lane } = row
+  const priceKnown = product.cost > 0
   const href = product.url ?? supplierProductUrl(product.supplier, product.title)
   return (
     <article className="sd-card sd-card-hover group flex flex-col overflow-hidden">
@@ -355,20 +365,30 @@ function ProductCard({ row, onImport, imported, fmt }: {
           {product.rating > 0
             ? <><Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {product.rating}</>
             : <span className="text-slate-400">{product.specs[2]?.value ?? 'MOQ 1 unit'}</span>}
-          <span className="ml-auto flex items-center gap-0.5"><TrendingUp className="h-2.5 w-2.5" />{priced.margin}%</span>
+          {priceKnown && (
+            <span className="ml-auto flex items-center gap-0.5"><TrendingUp className="h-2.5 w-2.5" />{priced.margin}%</span>
+          )}
         </div>
         <div className="mt-auto pt-2">
-          <div className="flex items-baseline gap-1">
-            <span className="text-[13px] font-extrabold text-slate-900">{fmt(priced.price)}</span>
-            <span className="text-[9.5px] text-slate-400 line-through">{fmt(priced.compareAt)}</span>
-          </div>
-          <div className="flex items-center justify-between text-[9px] text-slate-500">
-            <span>Cost {fmt(product.cost)} + ship {fmt(estimateShipping(product.cost))}</span>
-            <span className="font-semibold text-emerald-600">{fmt(priced.profit)} profit</span>
-          </div>
+          {priceKnown ? (
+            <>
+              <div className="flex items-baseline gap-1">
+                <span className="text-[13px] font-extrabold text-slate-900">{fmt(priced.price)}</span>
+                <span className="text-[9.5px] text-slate-400 line-through">{fmt(priced.compareAt)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[9px] text-slate-500">
+                <span>Cost {fmt(product.cost)} + ship {fmt(estimateShipping(product.cost))}</span>
+                <span className="font-semibold text-emerald-600">{fmt(priced.profit)} profit</span>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-1">
+              <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-800">Price on supplier page</span>
+            </div>
+          )}
           <div className="mt-1 flex items-center justify-between gap-1 text-[9px] text-slate-400">
             <span className="flex min-w-0 items-center gap-0.5"><Truck className="h-2.5 w-2.5 shrink-0" /> {lane.from} · {lane.days} days</span>
-            <span className="shrink-0 font-semibold text-emerald-600">{priced.margin}% margin</span>
+            {priceKnown && <span className="shrink-0 font-semibold text-emerald-600">{priced.margin}% margin</span>}
           </div>
           <div className="mt-1.5 flex items-center gap-1">
             <button
