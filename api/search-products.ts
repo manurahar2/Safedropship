@@ -77,6 +77,45 @@ const fromLiveRow = (row: LiveRow): SourcedProduct => {
   }
 }
 
+/**
+ * One page-reading pass for a keyword, mapped onto sourcing results. Extracted so
+ * the handler can repeat it when the reader drops every page of the first pass.
+ */
+async function livePass(
+  options: { q: string; supplier: LiveSupplierName | 'all' },
+  allowed: Set<LiveSupplierName>,
+  query: string,
+): Promise<{ relevant: SourcedProduct[]; statuses: SupplierStatus[] }> {
+  const live = await runLiveSearch(options).catch(() => null)
+  if (!live) return { relevant: [], statuses: [] }
+
+  const usable = live.items.filter(row => allowed.has(row.supplier) && row.title && row.url)
+  /* A supplier that answered with only its keyword page is not a product: those
+     rows are dropped unless that page is all the keyword got. */
+  const products = usable.filter(row => !row.collection)
+  const rows = products.length > 0 ? products : usable
+  const seenLive = new Set<string>()
+  const mapped: SourcedProduct[] = []
+  for (const row of rows) {
+    if (seenLive.has(row.url)) continue
+    seenLive.add(row.url)
+    mapped.push(fromLiveRow(row))
+  }
+
+  const statuses: SupplierStatus[] = live.statuses
+    .filter(status => allowed.has(status.supplier))
+    .map(status => ({
+      id: LIVE_IDS[status.supplier],
+      label: status.supplier,
+      ok: status.count > 0,
+      mode: status.count > 0 ? 'live' as const : 'catalog' as const,
+      message: status.message,
+      results: status.count,
+    }))
+
+  return { relevant: rankRows(mapped, query), statuses }
+}
+
 type Body = {
   q?: string
   supplier?: SupplierId | 'all'
@@ -175,6 +214,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   let statuses: SupplierStatus[] = [...outcomes.map(outcome => outcome.status), ...extraStatuses]
   let finalResults = results
+  /** Live reads the fallback spent: 2 means the first pass came back empty. */
+  let liveAttempts = 0
 
   /* A supplier adapter without its platform key answers with a quiet "catalog"
      status and no rows, which left this route empty for every keyword. The
@@ -216,41 +257,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
     }
 
-    const live = await runLiveSearch(liveOptions).catch(() => null)
+    const allowed = new Set<LiveSupplierName>(liveNames)
+    liveAttempts = 1
+    let pass = await livePass(liveOptions, allowed, query)
 
-    if (live) {
-      const allowed = new Set<LiveSupplierName>(liveNames)
-      const usable = live.items.filter(row => allowed.has(row.supplier) && row.title && row.url)
-      /* A supplier that answered with only its keyword page is not a product: those
-         rows are dropped unless that page is all the keyword got. */
-      const products = usable.filter(row => !row.collection)
-      const rows = products.length > 0 ? products : usable
-      const seenLive = new Set<string>()
-      const mapped: SourcedProduct[] = []
-      for (const row of rows) {
-        if (seenLive.has(row.url)) continue
-        seenLive.add(row.url)
-        mapped.push(fromLiveRow(row))
-      }
+    /* The free public reader intermittently drops every page of a keyword (the
+       same keyword answers a moment later), which used to surface as “0 products”
+       on this route. An empty first pass is read once more; an empty second pass
+       is the real answer. The per-user budget above is charged once, not twice. */
+    if (pass.relevant.length === 0) {
+      liveAttempts = 2
+      pass = await livePass(liveOptions, allowed, query)
+    }
 
-      const liveStatuses: SupplierStatus[] = live.statuses
-        .filter(status => allowed.has(status.supplier))
-        .map(status => ({
-          id: LIVE_IDS[status.supplier],
-          label: status.supplier,
-          ok: status.count > 0,
-          mode: status.count > 0 ? 'live' as const : 'catalog' as const,
-          message: status.message,
-          results: status.count,
-        }))
-
-      const relevant = rankRows(mapped, query)
-      if (relevant.length > 0) {
-        finalResults = relevant
-        statuses = [...liveStatuses, ...extraStatuses]
-      } else {
-        statuses = [...statuses, ...liveStatuses.filter(status => status.ok)]
-      }
+    if (pass.relevant.length > 0) {
+      finalResults = pass.relevant
+      statuses = [...pass.statuses, ...extraStatuses]
+    } else {
+      statuses = [...statuses, ...pass.statuses.filter(status => status.ok)]
     }
   }
 
@@ -268,6 +292,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     installedOnly,
     results: finalResults.map(item => ({ ...item, priceTotal: landed(item) })),
     suppliers: statuses,
+    ...(liveAttempts > 0 ? { liveAttempts } : {}),
     liveSuppliers: statuses.filter(status => status.mode === 'live' && status.results > 0).length,
   })
 }
