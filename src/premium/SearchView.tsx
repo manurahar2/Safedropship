@@ -187,7 +187,9 @@ export default function SearchView() {
         <div>
           <h1 className="text-[22px] font-extrabold leading-tight text-slate-900">Product Sourcing</h1>
           <p className="text-[11.5px] text-slate-500">
-            Search a keyword or paste a supplier product URL. AliExpress, Alibaba, Made-in-China and Banggood are read live.
+            Search a keyword or paste a supplier product URL. All twelve sources are searched live: AliExpress, Alibaba, 1688,
+            Made-in-China, Banggood, LightInTheBox and — through the public search index — DHgate, CJ, Temu, Global Sources,
+            Spocket and Zendrop.
           </p>
         </div>
         <button onClick={() => openStoreCenter('shopify')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">
@@ -269,9 +271,9 @@ export default function SearchView() {
               : result.cached
                 ? `Served from cache (${ageLabel}): ${result.pagesRead} supplier pages${result.source === 'server' ? ' read by the server proxy' : ' read by this browser'}.`
                 : result.source === 'server'
-                  ? `The server proxy read ${result.pagesRead} supplier pages on AliExpress, Alibaba, Made-in-China and Banggood.`
+                  ? `The server proxy read ${result.pagesRead} supplier sources for this keyword, using the public search index where a site blocks automated reads.`
                   : `This browser read ${result.pagesRead} supplier pages on its own${result.proxyNote ? ` — the server proxy was unavailable (${result.proxyNote})` : ''}.`}
-            {' '}DHgate, Temu, 1688, Global Sources, LightInTheBox, CJ Dropshipping, Spocket and Zendrop block automated reads, so their live listings are not in this list — paste one of their product URLs to read that page.
+            {' '}DHgate, CJ Dropshipping, Temu, Global Sources, Spocket and Zendrop block automated reads, so their listings come from the public search index; a row marked as a collection opens that supplier’s own keyword page.
           </p>
         )}
       </div>
@@ -355,8 +357,8 @@ export default function SearchView() {
           <p className="max-w-xl text-[12px] leading-relaxed text-slate-500">
             {error
               ? `${error}. Wait a moment and press Refresh results.`
-              : supplier === 'Made-in-China' || supplier === 'Banggood'
-                ? `${supplier} is read by the server proxy. Choose “All suppliers” to read the other live sources as well, or paste a product URL.`
+              : supplier === 'Made-in-China'
+                ? `${supplier} is read by the server proxy. Choose “All suppliers” to read the other sources as well, or paste a product URL.`
                 : 'Try a shorter keyword, paste a product URL, or press Refresh results.'}
           </p>
         </div>
@@ -430,6 +432,14 @@ function ResultCard({ product, priced, landed, fmt, imported, pushed, pushing, o
             MOQ {product.moqUnits}
           </span>
         )}
+        {product.marketBadge === 'Supplier page' && (
+          <span
+            className="absolute bottom-1.5 left-1.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800"
+            title="This supplier blocks automated reads, so its own keyword page is listed; opening it shows the products"
+          >
+            Keyword page
+          </span>
+        )}
         {product.url && (
           <span className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
             Open <ExternalLink className="h-2.5 w-2.5" />
@@ -459,7 +469,7 @@ function ResultCard({ product, priced, landed, fmt, imported, pushed, pushing, o
         <div className="mt-2 flex items-baseline justify-between gap-1">
           <span className="text-[9.5px] font-bold uppercase tracking-wide text-slate-400">Sell at</span>
           <span className="text-[16px] font-extrabold text-slate-900" title="Suggested resale price from your pricing rule">
-            {priced.price > 0 ? fmt(priced.price) : '—'}
+            {priceKnown && priced.price > 0 ? fmt(priced.price) : '—'}
           </span>
         </div>
 

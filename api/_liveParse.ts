@@ -11,9 +11,24 @@
  * which only a server can fetch because the site sends no CORS headers.
  */
 
-export type LiveSupplierName = 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood'
+export type LiveSupplierName =
+  | 'AliExpress'
+  | 'Alibaba'
+  | 'Made-in-China'
+  | 'Banggood'
+  | 'LightInTheBox'
+  | '1688'
+  | 'DHgate'
+  | 'CJ Dropshipping'
+  | 'Temu'
+  | 'Global Sources'
+  | 'Spocket'
+  | 'Zendrop'
 
-export const LIVE_SUPPLIER_NAMES: LiveSupplierName[] = ['AliExpress', 'Alibaba', 'Made-in-China', 'Banggood']
+export const LIVE_SUPPLIER_NAMES: LiveSupplierName[] = [
+  'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
+  'DHgate', 'CJ Dropshipping', 'Temu', 'Global Sources', 'Spocket', 'Zendrop',
+]
 
 /** One product read from a supplier page. */
 export type LiveRow = {
@@ -28,6 +43,8 @@ export type LiveRow = {
   moq?: string
   url: string
   supplier: LiveSupplierName
+  /** True when the supplier only publishes a keyword page, not one product. */
+  collection?: boolean
 }
 
 const BLOCKED = /access denied|human verification|are you a robot|punish|captcha|interception|just a moment/i
@@ -98,7 +115,7 @@ export function parseAlibaba(text: string): LiveRow[] {
   headings.forEach((heading, index) => {
     const id = /_(\d+)\.html/.exec(heading[2])?.[1]
     const title = decode(heading[1].replace(/\*\*/g, ''))
-    if (!id || title.length < 6) return
+    if (!id || title.length < 6 || title.startsWith('![') || /^https?:/i.test(title)) return
     const start = heading.index ?? 0
     const end = headings[index + 1]?.index ?? text.length
     const block = text.slice(start, Math.min(end, start + 1600))
@@ -274,11 +291,250 @@ export function parseBanggood(text: string): LiveRow[] {
   return rows
 }
 
+/* ---------------------------------------------------------- LightInTheBox */
+
+/**
+ * LightInTheBox renders one product per line: the photo carries the title, the
+ * current price is wrapped by the reader as `_$_ 14 _.49_`, the old price follows
+ * as `$28.78`, then the rating, then the product link ending in `_p<id>.html`.
+ */
+export function parseLightInTheBox(text: string): LiveRow[] {
+  if (isBlocked(text)) return []
+
+  const rows: LiveRow[] = []
+  const seen = new Set<string>()
+  /* Every product link ends its own card, so the card is the text between the
+     nearest titled photo before the link and the link itself. */
+  for (const link of text.matchAll(/(https:\/\/www\.lightinthebox\.com\/en\/p\/[^)\s]+?_p(\d+)\.html)/g)) {
+    const id = link[2]
+    if (!id || seen.has(id)) continue
+    const before = text.slice(Math.max(0, (link.index ?? 0) - 6000), link.index)
+    const photo = [...before.matchAll(/!\[Image \d+:\s*([^\]]{6,400})\]\((https:\/\/[^)\s]+)\)/g)].at(-1)
+    if (!photo) continue
+    const title = decode(photo[1])
+    if (title.length < 6) continue
+
+    const card = before.slice(photo.index ?? 0)
+    const prices = [...card.matchAll(/(?:_\$_\s*|\$)\s*([\d,]+)\s*(?:_\s*)?(?:\.\s*|_\s*\.\s*)(\d{2})/g)]
+      .map(match => money(`${match[1]}.${match[2]}`))
+      .filter(Boolean)
+    const price = prices[0] ?? 0
+    if (!price) continue
+    const wasPrice = prices.slice(1).find(value => value > price)
+    const rating = Number(/\b([45]\.\d)\b/.exec(card.slice(-40))?.[1])
+
+    seen.add(id)
+    rows.push({
+      id,
+      title,
+      image: photo[2],
+      price,
+      wasPrice,
+      rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : undefined,
+      url: link[1],
+      supplier: 'LightInTheBox',
+    })
+  }
+  return rows
+}
+
+/* ------------------------------------------------------------------- 1688 */
+
+/**
+ * 1688's English product search lists each offer on one line: the photo with the
+ * title, the price with the cents bolded (`$**4**.15`), the minimum order and how
+ * many sold, then the `detail.1688.com/offer/<id>.html` link.
+ */
+export function parse1688(text: string): LiveRow[] {
+  if (isBlocked(text)) return []
+
+  const rows: LiveRow[] = []
+  const seen = new Set<string>()
+  for (const line of text.split('\n')) {
+    const link = /(https:\/\/detail\.1688\.com\/offer\/(\d+)\.html)/.exec(line)
+    if (!link) continue
+    const id = link[2]
+    if (!id || seen.has(id)) continue
+
+    const head = /!\[Image \d+:\s*([^\]]{6,400})\]\((https:\/\/[^)\s]+)\)/.exec(line)
+    const title = decode(head?.[1] ?? '')
+    if (title.length < 6) continue
+
+    const price = money(/\$\*\*(\d+)\*\*\.(\d{2})/.exec(line)?.slice(1).join('.') ?? /\$\s?([\d][\d,]*(?:\.\d{1,2})?)/.exec(line)?.[1])
+    if (!price) continue
+    const sold = /([\d,.]+)\s*sold/i.exec(line)?.[1]
+    const moq = /(?:Low\s*)?MOQ[:：]?\s*([\d,]+\s*(?:sets?|pieces?|units?|pairs?|boxes?|pcs)?)/i.exec(line)?.[1]
+
+    seen.add(id)
+    rows.push({
+      id,
+      title,
+      image: head?.[2] ?? '',
+      price,
+      sold: sold ? `${sold} sold` : undefined,
+      soldCount: soldCount(sold),
+      moq: moq ? `MOQ ${moq.trim()}` : undefined,
+      url: link[1],
+      supplier: '1688',
+    })
+  }
+  return rows
+}
+
+/* ------------------------------------------------------- public index page */
+
+export type IndexEntry = { title: string; url: string; snippet: string; price: number }
+
+/**
+ * Reads a site-restricted public index page (DuckDuckGo's HTML rendering) into
+ * entries. The index is only used for suppliers whose own search answers with a
+ * CAPTCHA; the title and the address it returns point at a real supplier page.
+ */
+export function parseSearchIndex(text: string): IndexEntry[] {
+  const entries: IndexEntry[] = []
+  const headings = [...text.matchAll(/^##\s+\[(.+?)\]\((https?:\/\/[^)]+)\)/gm)]
+  headings.forEach((heading, index) => {
+    const target = heading[2]
+    const encoded = /[?&]uddg=([^&]+)/.exec(target)?.[1]
+    let url = target
+    if (encoded) {
+      try { url = decodeURIComponent(encoded) } catch { return }
+    }
+    if (!/^https?:\/\//.test(url)) return
+    const start = heading.index ?? 0
+    const end = headings[index + 1]?.index ?? text.length
+    const snippet = decode(text.slice(start, end).replace(/\]\(http[^)]+\)/g, ' '))
+    const title = decode(heading[1].replace(/\*\*/g, ''))
+    if (!title) return
+    const price = money(/\$\s?([\d][\d,]*(?:\.\d{1,2})?)/.exec(snippet)?.[1])
+    entries.push({ title, url, snippet, price })
+  })
+  return entries
+}
+
+/**
+ * How to find a supplier's pages when its own search answers with a CAPTCHA: the
+ * domain to ask the public index about, the product path its listings use, and the
+ * keyword page to fall back to when no single product is indexed.
+ */
+export const INDEX_ROUTES: Partial<Record<LiveSupplierName, { host: string; product: RegExp; keyword: RegExp }>> = {
+  DHgate: {
+    host: 'dhgate.com',
+    product: /dhgate\.com\/product\/[^/?#"' ]+/i,
+    keyword: /dhgate\.com\/wholesale\/[^/?#"' ]+\.html/i,
+  },
+  'CJ Dropshipping': {
+    host: 'cjdropshipping.com',
+    product: /cjdropshipping\.com\/product\/[^/?#"' ]+/i,
+    keyword: /cjdropshipping\.com\/(list|category|collection)\/[^/?#"' ]+/i,
+  },
+  Temu: {
+    host: 'temu.com',
+    product: /temu\.com\/[^?\s"' ]*?-g-\d+\.html/i,
+    keyword: /temu\.com\/[^?\s"' ]*?-s\.html/i,
+  },
+  'Global Sources': {
+    host: 'globalsources.com',
+    product: /globalsources\.com\/(product|pd)\/[^/?#"' ]+/i,
+    keyword: /globalsources\.com\/(manufacturers|searchList)\/[^/?#"' ]+/i,
+  },
+  Spocket: {
+    host: 'spocket.co',
+    product: /spocket\.co\/dropship\/[a-z-]+\/[^/?#"' ]+/i,
+    keyword: /spocket\.co\/dropship\/(other|all)[^/?#"' ]*/i,
+  },
+  Zendrop: {
+    host: 'zendrop.com',
+    product: /zendrop\.com\/product\/\d+/i,
+    keyword: /zendrop\.com\/(winning-products|catalog|trending-products)/i,
+  },
+}
+
+/**
+ * Cleans the page title an index returns: drops a trailing shop name and the
+ * “sold on Temu” tail, so a card shows the product rather than the storefront.
+ */
+export function tidyIndexTitle(title: string): string {
+  let value = decode(title)
+    .replace(/\s*[-|–·]\s*(DHgate|Temu|CJ Dropshipping|Global Sources|Spocket|Zendrop|Wholesale|AliExpress|Alibaba|1688|Made-in-China|Banggood|LightInTheBox)\s*$/i, '')
+    .replace(/\s+sold on (Temu|DHgate).*$/i, '')
+    .replace(/^(?:Spocket|Zendrop|DHgate|Temu|CJ Dropshipping|Global Sources)\s*[|·]\s*(?:Dropship\s*[|·]\s*)?/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const parts = value.split(/\s*[·|]\s*/).filter(Boolean)
+  if (parts.length > 1 && parts.every(part => part.toLowerCase() === parts[0].toLowerCase())) value = parts[0]
+  return value
+}
+
+/**
+ * The title for a row the index returned. When the page title only names the
+ * shop, the words in the product address are used; an id-only address keeps a
+ * plain “product <id>” label rather than pretending to a name it did not publish.
+ */
+export function indexRowTitle(supplier: LiveSupplierName, title: string, url: string): string {
+  const clean = tidyIndexTitle(title)
+  if (clean.length >= 12 && clean.toLowerCase() !== supplier.toLowerCase()) return clean
+  const fromUrl = titleFromUrl(url)
+  if (fromUrl) return fromUrl
+  try {
+    const id = /(\d{4,})/.exec(new URL(url).pathname)?.[1]
+    return id ? `${supplier} product ${id}` : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * A readable title from a product address, used when the index returns a page
+ * title that names the shop instead of the product. Returns '' when the address
+ * has no words in it (an id-only path).
+ */
+export function titleFromUrl(url: string): string {
+  try {
+    const last = new URL(url).pathname.split('/').filter(Boolean).at(-1) ?? ''
+    const words = last
+      .replace(/\.(html?|php|aspx?)$/i, '')
+      .replace(/-p-\d+$/i, '')
+      .replace(/_p\d+$/i, '')
+      .replace(/-g-\d+$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\d{4,}\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (words.length < 4 || /^\d+$/.test(words)) return ''
+    return words.replace(/\b[a-z]/g, letter => letter.toUpperCase()).slice(0, 120)
+  } catch {
+    return ''
+  }
+}
+
+/** Which supplier a product address belongs to. */
+export function supplierForUrl(url: string): LiveSupplierName | null {
+  const host = (() => {
+    try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
+  })()
+  if (/aliexpress\./.test(host)) return 'AliExpress'
+  if (/alibaba\./.test(host)) return 'Alibaba'
+  if (/(^|\.)1688\./.test(host)) return '1688'
+  if (/made-in-china\./.test(host)) return 'Made-in-China'
+  if (/banggood\./.test(host)) return 'Banggood'
+  if (/lightinthebox\.|rightinthebox\./.test(host)) return 'LightInTheBox'
+  if (/dhgate\./.test(host)) return 'DHgate'
+  if (/cjdropshipping\./.test(host)) return 'CJ Dropshipping'
+  if (/temu\./.test(host)) return 'Temu'
+  if (/globalsources\./.test(host)) return 'Global Sources'
+  if (/spocket\./.test(host)) return 'Spocket'
+  if (/zendrop\./.test(host)) return 'Zendrop'
+  return null
+}
+
 /** Parses one page for the supplier it belongs to. */
 export function parseSupplierPage(supplier: LiveSupplierName, text: string): LiveRow[] {
   if (supplier === 'Alibaba') return parseAlibaba(text)
   if (supplier === 'Made-in-China') return parseMadeInChina(text)
   if (supplier === 'Banggood') return parseBanggood(text)
+  if (supplier === 'LightInTheBox') return parseLightInTheBox(text)
+  if (supplier === '1688') return parse1688(text)
   return parseAliExpress(text)
 }
 

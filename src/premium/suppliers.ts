@@ -18,16 +18,16 @@ export type SourcingSupplier = {
 export const SOURCING_SUPPLIERS: SourcingSupplier[] = [
   { id: 'AliExpress', label: 'AliExpress', live: true, note: 'Read live from AliExpress keyword pages.' },
   { id: 'Alibaba', label: 'Alibaba', live: true, note: 'Read live from Alibaba search results.' },
-  { id: '1688', label: '1688', live: false, note: '1688 renders its search results in the browser and hides them behind a seller login, so an automated read returns an empty page. Open 1688 and paste the product URL into search instead.' },
-  { id: 'CJ Dropshipping', label: 'CJ Dropshipping', live: false, note: 'CJ Dropshipping has no public search page for resellers — product search needs a CJ account API key. Paste a CJ product URL into search to read that one listing.' },
+  { id: '1688', label: '1688', live: true, note: "Read live from 1688's English product search, with the unit price and minimum order on every listing." },
+  { id: 'CJ Dropshipping', label: 'CJ Dropshipping', live: true, note: 'CJ asks for a seller login on its own search, so its products are found through the public search index — every row opens a real CJ product page.' },
   { id: 'Made-in-China', label: 'Made-in-China', live: true, note: 'Read live by the server proxy from Made-in-China search results.' },
-  { id: 'DHgate', label: 'DHgate', live: false, note: 'DHgate answers automated reads with a Cloudflare CAPTCHA (HTTP 403), so no listing is shown. Paste a DHgate product URL into search to read that one page.' },
+  { id: 'DHgate', label: 'DHgate', live: true, note: 'DHgate answers automated reads with a CAPTCHA, so its products are found through the public search index — every row opens a real DHgate page.' },
   { id: 'Banggood', label: 'Banggood', live: true, note: 'Read live from Banggood search results.' },
-  { id: 'LightInTheBox', label: 'LightInTheBox', live: false, note: 'LightInTheBox builds its result grid in the browser, so an automated read returns only the page shell. Paste a product URL into search to read that listing.' },
-  { id: 'Temu', label: 'Temu', live: false, note: 'Temu serves a security-verification page instead of search results, so it cannot be read automatically. Paste a Temu product URL into search instead.' },
-  { id: 'Global Sources', label: 'Global Sources', live: false, note: 'Global Sources blocks server reads with HTTP 403, so no listing is shown. Open the site and paste a product URL into search.' },
-  { id: 'Spocket', label: 'Spocket', live: false, note: 'Spocket is a login-only supplier catalogue with no public search page. Connect it from My Stores, or paste a Spocket product URL into search.' },
-  { id: 'Zendrop', label: 'Zendrop', live: false, note: 'Zendrop is a login-only supplier catalogue with no public search page. Connect it from My Stores, or paste a Zendrop product URL into search.' },
+  { id: 'LightInTheBox', label: 'LightInTheBox', live: true, note: 'Read live from LightInTheBox search results, with price and rating on every card.' },
+  { id: 'Temu', label: 'Temu', live: true, note: 'Temu blocks automated reads, so its keyword pages are found through the public search index; when Temu has not published a single product page for the keyword, its own keyword page is listed as a collection.' },
+  { id: 'Global Sources', label: 'Global Sources', live: true, note: 'Global Sources blocks automated reads, so its keyword and manufacturer pages are found through the public search index.' },
+  { id: 'Spocket', label: 'Spocket', live: true, note: 'Spocket keeps its catalogue behind a login, so its products are found through the public search index and open on Spocket.' },
+  { id: 'Zendrop', label: 'Zendrop', live: true, note: 'Zendrop keeps its catalogue behind a login, so its products are found through the public search index and open on Zendrop.' },
 ]
 
 /** Suppliers whose search results the app reads live today. */

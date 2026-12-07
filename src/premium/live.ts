@@ -19,7 +19,8 @@ import { getStored, setStored, KEYS } from './store'
 import { estimateShipping, PLATFORM_FEE_RATE } from './pricing'
 import type { SupplierId, TrendProduct } from './catalog'
 import {
-  decode, dedupeRows, isBlocked, money, parseSupplierPage,
+  decode, dedupeRows, INDEX_ROUTES, indexRowTitle, isBlocked, money, parseSearchIndex, parseSupplierPage,
+  supplierForUrl, tidyIndexTitle,
   type LiveRow, type LiveSupplierName,
 } from '../../api/_liveParse'
 
@@ -30,17 +31,22 @@ const CACHE_KEY = `${KEYS.settings}.liveSearch`
 const TTL_SEARCH = 15 * 60 * 1000
 const TTL_TRENDING = 60 * 60 * 1000
 /* Bumped whenever the parsers change, so an old snapshot is never replayed. */
-const CACHE_VERSION = 13
+const CACHE_VERSION = 14
 const PLACEHOLDER = '/products/packaging-open.jpg'
 /** AliExpress pages the browser fallback reads; the reader's per-minute cap makes
  *  more than a few pointless. The proxy reads its own pages. */
 const BROWSER_PAGES = 3
 
 /**
- * Suppliers the app can read at all. Made-in-China is read by the server proxy
- * only: its site sends no CORS header, so a browser fetch can never reach it.
+ * Every supplier the search reads, each through the route that answers for it:
+ * its own keyword page where that page renders, and the public index where the
+ * site answers an automated read with a CAPTCHA. Made-in-China is read by the
+ * server proxy only, because its site sends no CORS header.
  */
-export const LIVE_SUPPLIERS = ['AliExpress', 'Alibaba', 'Made-in-China', 'Banggood'] as const
+export const LIVE_SUPPLIERS = [
+  'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
+  'DHgate', 'CJ Dropshipping', 'Temu', 'Global Sources', 'Spocket', 'Zendrop',
+] as const
 
 
 /**
@@ -49,7 +55,7 @@ export const LIVE_SUPPLIERS = ['AliExpress', 'Alibaba', 'Made-in-China', 'Banggo
  */
 export function proxiedImage(url: string): string {
   if (!url) return PLACEHOLDER
-  if (!/alicdn|aliexpress-media|alibaba|1688|staticbg|banggood/.test(url)) return url
+  if (!/alicdn|aliexpress-media|alibaba|1688|staticbg|banggood|rightinthebox|lightinthebox|zendrop|spocket/.test(url)) return url
   const bare = url.replace(/^https?:\/\//, '').split('?')[0]
   if (!bare) return PLACEHOLDER
   return `https://images.weserv.nl/?url=${bare}&w=600&output=jpg&q=80`
@@ -117,6 +123,7 @@ async function readPage(target: string, signal?: AbortSignal): Promise<string> {
       headers: { Accept: 'text/plain' },
       signal: controller.signal,
     })
+    if (response.status === 429) throw new Error('the reader is busy — press Refresh results in a minute')
     if (!response.ok) throw new Error(`the reader answered ${response.status}`)
     return await response.text()
   } finally {
@@ -134,7 +141,9 @@ const hash = (value: string) => {
 }
 
 const SUPPLIER_CODE: Partial<Record<SupplierId, string>> = {
-  AliExpress: 'ae', Alibaba: 'alb', 'Made-in-China': 'mic', Banggood: 'bg',
+  AliExpress: 'ae', Alibaba: 'alb', '1688': '1688', 'Made-in-China': 'mic', Banggood: 'bg',
+  LightInTheBox: 'litb', DHgate: 'dhg', 'CJ Dropshipping': 'cj', Temu: 'temu',
+  'Global Sources': 'gs', Spocket: 'spk', Zendrop: 'zdr',
 }
 const supplierCode = (supplier: SupplierId) => SUPPLIER_CODE[supplier] ?? 'ae'
 const supplierSku = (row: Row) => `${supplierCode(row.supplier).toUpperCase()}-${row.id.slice(-8)}`
@@ -164,7 +173,7 @@ export function toTrendProduct(row: Row): TrendProduct {
     image,
     gallery: [image],
     market: 'USA',
-    marketBadge: row.sold ?? 'Live',
+    marketBadge: row.collection ? 'Supplier page' : row.sold ?? 'Live',
     collections: ['in-demand'],
     supplier: row.supplier,
     supplierSku: supplierSku(row),
@@ -178,7 +187,7 @@ export function toTrendProduct(row: Row): TrendProduct {
     orders: row.soldCount ?? 0,
     specs: [
       { label: 'Ships from', value: 'China supplier warehouse' },
-      { label: 'Source', value: `${row.supplier} live listing` },
+      { label: 'Source', value: row.collection ? `${row.supplier} keyword page` : `${row.supplier} live listing` },
       { label: 'Minimum order', value: row.moq ?? '1 unit' },
       { label: 'Warranty', value: 'Supplier policy applies' },
       { label: 'Snapshot', value: row.wasPrice ? `Was $${row.wasPrice.toFixed(2)}` : 'Live price' },
@@ -196,7 +205,79 @@ const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().repl
 const targetFor = (supplier: SupplierId, term: string, page = 1) => {
   if (supplier === 'Alibaba') return `https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(term)}`
   if (supplier === 'Banggood') return `https://www.banggood.com/search/${encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))}.html`
+  if (supplier === '1688') return `https://www.1688.com/en/product-search/${slug(term)}.html`
+  if (supplier === 'LightInTheBox') return `https://www.lightinthebox.com/search?q=${encodeURIComponent(term)}`
   return `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
+}
+
+/**
+ * Reads a site's pages from the public index when its own search answers with a
+ * CAPTCHA. The product pages come back when the index has them; otherwise the
+ * supplier's own keyword page is returned, marked as a collection.
+ */
+async function readIndexPages(
+  supplier: LiveSupplierName,
+  term: string,
+  signal?: AbortSignal,
+): Promise<{ rows: Row[]; collections: boolean; error: string }> {
+  const site = INDEX_ROUTES[supplier]
+    ?? (supplier === 'Made-in-China'
+      ? { host: 'made-in-china.com', product: /made-in-china\.com\/product\//i, keyword: /made-in-china\.com\//i }
+      : null)
+  if (!site) return { rows: [], collections: false, error: 'no route for that supplier' }
+
+  const query = `site:${site.host} ${term}`
+  let lastError = ''
+  for (const endpoint of [
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+    `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
+  ]) {
+    try {
+      const text = await readPage(endpoint, signal)
+      const entries = parseSearchIndex(text).filter(entry => supplierForUrl(entry.url) === supplier)
+      const products = entries.filter(entry => site.product.test(entry.url))
+      if (products.length > 0) {
+        const rows: Row[] = []
+        for (const entry of products) {
+          const title = indexRowTitle(supplier, entry.title, entry.url)
+          if (!title) continue
+          rows.push({
+            id: `idx-${hash(entry.url).toString(36)}`,
+            title,
+            image: '',
+            price: entry.price,
+            url: entry.url,
+            supplier,
+          })
+          if (rows.length >= 12) break
+        }
+        return { rows, collections: false, error: '' }
+      }
+      const pages = entries.filter(entry => site.keyword.test(entry.url))
+      if (pages.length > 0) {
+        return {
+          rows: pages.slice(0, 6).map(entry => ({
+            id: `idx-${hash(entry.url).toString(36)}`,
+            title: tidyIndexTitle(entry.title) || `${term} on ${supplier}`,
+            image: '',
+            price: 0,
+            url: entry.url,
+            supplier,
+            collection: true,
+          })),
+          collections: true,
+          error: '',
+        }
+      }
+      lastError = entries.length === 0
+        ? 'the public index did not answer for this keyword'
+        : `the public index has no ${supplier} page for this keyword`
+    } catch (error) {
+      if (signal?.aborted) throw error
+      lastError = error instanceof Error ? error.message : 'the public index did not answer'
+    }
+  }
+  return { rows: [], collections: false, error: lastError || 'the public index did not answer' }
 }
 
 type SearchOptions = {
@@ -306,70 +387,113 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     return proxy.result
   }
 
-  /* Browser fallback: Made-in-China cannot be fetched here at all. */
-  const targets = LIVE_SUPPLIERS.filter(id => id !== 'Made-in-China' && (supplier === 'all' || id === supplier))
-
-  /* AliExpress gives about ten real cards per keyword page, so a browser search
-     walks the first pages of the keyword (the reader caps a visitor at roughly
-     twenty reads a minute). Alibaba answers one page, when it answers at all. */
-  const terms = trending ? TRENDING_TERMS : [keyword]
-  const pages = trending ? 1 : BROWSER_PAGES
-  const jobs: { supplier: LiveSupplierName; term: string; page: number }[] = []
-  for (const id of targets) {
-    if (id === 'Alibaba' || id === 'Banggood') { jobs.push({ supplier: id, term: terms[0], page: 1 }); continue }
-    for (const value of terms) {
-      for (let page = 1; page <= pages; page += 1) jobs.push({ supplier: id, term: value, page })
-    }
-  }
-
   /*
-   * One page at a time, with a short gap. Supplier storefronts (and the public
-   * reader in front of them) drop a burst of parallel reads as “under
-   * maintenance”, which is what used to leave a search with ten products; read
-   * in sequence and every keyword page comes back in full.
+   * Browser fallback: the proxy is unavailable, so this browser reads the keyword
+   * itself. Sites that publish their results as plain pages are read directly;
+   * sites that answer with a CAPTCHA are asked about through the public index, and
+   * Made-in-China is read the same way because its own HTML sends no CORS header.
    */
-  const outcomes: { supplier: LiveSupplierName; page: number; rows: Row[]; error: string }[] = []
-  for (const job of jobs) {
-    if (options.signal?.aborted) break
-    if (outcomes.length > 0) await new Promise(resolve => window.setTimeout(resolve, 700))
-    try {
-      const text = await readPage(targetFor(job.supplier, job.term, job.page), options.signal)
-      outcomes.push({ ...job, rows: parseSupplierPage(job.supplier, text), error: '' })
-    } catch (error) {
-      if (options.signal?.aborted) throw error
-      outcomes.push({ ...job, rows: [], error: error instanceof Error ? error.message : 'the supplier did not answer' })
+  const wanted = LIVE_SUPPLIERS.filter(id => supplier === 'all' || id === supplier)
+  const searchTerm = trending ? TRENDING_TERMS[0] : keyword
+  const pages = trending ? 1 : BROWSER_PAGES
+
+  type Reading = { supplier: LiveSupplierName; rows: Row[]; collections?: boolean; error: string }
+  const readings: Reading[] = []
+
+  const pageTasks: (() => Promise<void>)[] = []
+  for (const id of wanted) {
+    if (INDEX_ROUTES[id] || id === 'Made-in-China') continue
+    for (let page = 1; page <= pages; page += 1) {
+      pageTasks.push(async () => {
+        try {
+          const text = await readPage(targetFor(id, searchTerm, page), options.signal)
+          readings.push({ supplier: id, rows: parseSupplierPage(id, text), error: '' })
+        } catch (error) {
+          if (options.signal?.aborted) throw error
+          readings.push({ supplier: id, rows: [], error: error instanceof Error ? error.message : 'the supplier did not answer' })
+        }
+      })
     }
   }
 
-  const rows = dedupeRows(outcomes.flatMap(outcome => outcome.rows))
+  const indexTasks = wanted
+    .filter(id => INDEX_ROUTES[id] || id === 'Made-in-China')
+    .map(id => async () => {
+      try {
+        const result = await readIndexPages(id, searchTerm, options.signal)
+        readings.push({ supplier: id, ...result })
+      } catch (error) {
+        if (options.signal?.aborted) throw error
+        readings.push({ supplier: id, rows: [], error: error instanceof Error ? error.message : 'the public index did not answer' })
+      }
+    })
+
+  /* A small pool, with a short gap: the reader drops a burst of parallel reads. */
+  const tasks = [...pageTasks, ...indexTasks]
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(3, tasks.length) }, async () => {
+    for (;;) {
+      const index = cursor
+      cursor += 1
+      if (index >= tasks.length) return
+      if (options.signal?.aborted) return
+      if (index > 0) await new Promise(resolve => window.setTimeout(resolve, 250))
+      await tasks[index]()
+    }
+  }))
+
+  let rows = dedupeRows(readings.flatMap(reading => reading.rows))
+
+  /* Nothing answered: one unrestricted index query, keeping rows that land on a
+     supplier, so a real keyword is never shown as an empty page. */
+  if (rows.length === 0 && keyword.trim()) {
+    try {
+      const text = await readPage(
+        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`${keyword.trim()} wholesale buy`)}`,
+        options.signal,
+      )
+      rows = dedupeRows(parseSearchIndex(text).flatMap(entry => {
+        const supplier = supplierForUrl(entry.url)
+        if (!supplier) return []
+        const comparable = indexRowTitle(supplier, entry.title, entry.url)
+        if (!comparable) return []
+        return [{
+          id: `idx-${hash(entry.url).toString(36)}`,
+          title: comparable,
+          image: '',
+          price: entry.price,
+          url: entry.url,
+          supplier,
+        } as Row]
+      }).slice(0, 24))
+    } catch {
+      /* Keep the empty result rather than hiding why nothing was read. */
+    }
+  }
+
   const items = rows.map(toTrendProduct)
-  const pagesRead = outcomes.filter(outcome => outcome.rows.length > 0).length
+  const pagesRead = readings.filter(reading => reading.rows.length > 0).length
   if (items.length > 0) saveCache(cacheKey, items, 'browser', pagesRead)
   saveIndex(items)
 
-  const statuses: LiveStatus[] = LIVE_SUPPLIERS
-    .filter(id => supplier === 'all' || id === supplier)
-    .map(id => {
-      if (id === 'Made-in-China') {
-        return {
-          supplier: id,
-          count: 0,
-          ok: false,
-          message: 'read by the server proxy only — a browser cannot fetch this site',
-        }
-      }
-      const mine = outcomes.filter(outcome => outcome.supplier === id)
-      /* Count what survived de-duplication, so the chip agrees with the result
-         total instead of adding up overlapping pages. */
-      const count = items.filter(item => item.supplier === id).length
-      const failed = mine.find(outcome => outcome.error)
-      return {
-        supplier: id,
-        count,
-        ok: count > 0,
-        message: count > 0 ? `${count} live products` : failed ? `unreachable (${failed.error})` : 'no live match for that keyword',
-      }
-    })
+  const statuses: LiveStatus[] = wanted.map(id => {
+    const mine = readings.filter(reading => reading.supplier === id)
+    /* Count what survived de-duplication, so the chip agrees with the result
+       total instead of adding up overlapping pages. */
+    const count = items.filter(item => item.supplier === id).length
+    const collections = mine.some(reading => reading.collections)
+    const failed = mine.find(reading => reading.error)
+    return {
+      supplier: id,
+      count,
+      ok: count > 0,
+      message: count > 0
+        ? collections
+          ? `${count} live pages — its product pages block automated reads, so its own keyword page is listed`
+          : `${count} live products`
+        : failed?.error ?? 'no live match for that keyword',
+    }
+  })
 
   return { items, statuses, fetchedAt: Date.now(), source: 'browser', pagesRead, proxyNote: proxy.note }
 }

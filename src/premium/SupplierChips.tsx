@@ -64,7 +64,7 @@ export default function SupplierChips({ tone = 'dark' }: { tone?: 'dark' | 'ligh
         )
       })}
       <span className={`shrink-0 pl-1 text-[10px] ${dark ? 'text-white/45' : 'text-slate-400'}`}>
-        ⚡ live read · ? site cannot be read automatically
+        ⚡ live read · sites that block bots are read through the public search index
       </span>
     </div>
   )
