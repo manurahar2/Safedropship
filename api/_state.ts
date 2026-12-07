@@ -25,9 +25,9 @@ const encode = (value: string | Buffer) =>
 const decode = (value: string) =>
   Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
 
-export type OAuthState = { uid: string; origin: string; issuedAt: number }
+export type OAuthState = { uid: string; origin: string; marketplace?: string; issuedAt: number }
 
-export function signState(input: { uid: string; origin: string }): string {
+export function signState(input: { uid: string; origin: string; marketplace?: string }): string {
   const payload: OAuthState = { ...input, issuedAt: Date.now() }
   const body = encode(JSON.stringify(payload))
   const mac = encode(createHmac('sha256', secret()).update(body).digest())
@@ -47,6 +47,7 @@ export function verifyState(raw: unknown): OAuthState | null {
     if (!parsed?.uid || !parsed?.origin) return null
     if (!Number.isFinite(parsed.issuedAt) || Date.now() - parsed.issuedAt > 15 * 60_000) return null
     if (!/^https?:\/\/[^/]+$/.test(parsed.origin)) return null
+    if (parsed.marketplace !== undefined && !/^[a-z]{2}$/.test(parsed.marketplace)) return null
     return parsed
   } catch {
     return null

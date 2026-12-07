@@ -13,6 +13,7 @@ import ReviewsSection from '../components/ReviewsSection'
 import UltraPremiumHero from '../components/UltraPremiumHero'
 import { AUTH_CHANGED_EVENT, readSession } from '../data/authService'
 import CatalogGrid from '../components/CatalogGrid'
+import BackdropVideo from '../components/BackdropVideo'
 import MOQFilter, { type MoqMode } from '../components/MOQFilter'
 import { allowsSinglePiece, isBulkSupplier } from '../data/productMedia'
 import { RoutePill, ShipFromToBar } from '../components/ShippingProvider'
@@ -122,7 +123,8 @@ export default function Landing() {
   ]
 
   return (
-    <div className="min-h-screen bg-navy-900 text-white">
+    <div className="relative min-h-screen text-white">
+      <BackdropVideo tone="dark" />
       {authModal && <AuthModal initialRole={authModal.role} initialMode={authModal.mode} nextPath={nextPath} onClose={() => setAuthModal(null)} />}
       <LegalModal kind={legalKind as any} onClose={() => setLegalKind(null)} />
       <OfferRibbon />

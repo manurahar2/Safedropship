@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, Clock, ExternalLink, Link2,
+  AlertTriangle, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, Clock, Download, ExternalLink, FileUp, Link2,
   Package, PackageCheck, Percent, Plus, RefreshCw, Search, ShieldCheck, ShoppingBag, Store, Trash2,
   Truck, X, type LucideIcon,
 } from 'lucide-react'
@@ -13,6 +13,7 @@ import { applyPricing, listingFor, minProfitOf, usePricingRule } from './pricing
 import { appUrlFor, supplierProductUrl } from './logins'
 import { fetchSupplierUrl, useLiveFeed } from './live'
 import { pushToShopify } from './shopify'
+import { csvSlug, draftsFromCsv, downloadCsv, flatFileRows, parseCsv, FLAT_FILE_LABEL, type FlatFileTarget } from './csv'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import { useStore } from '../data/useStore'
 import { SUPPLIER_FILTER_KEY, SUPPLIER_SOURCES, supplierCounts, type SupplierSource } from './suppliers'
@@ -57,6 +58,8 @@ export function ImportListView() {
   const [selected, setSelected] = useState<string[]>([])
   const [picker, setPicker] = useState<ImportedProduct[] | null>(null)
   const [pushing, setPushing] = useState(false)
+  const [exportTarget, setExportTarget] = useState<FlatFileTarget>('shopify')
+  const csvFile = useRef<HTMLInputElement | null>(null)
 
   /**
    * The one place legacy items (staged before descriptions existed) get store
@@ -233,6 +236,58 @@ export function ImportListView() {
   const toggleSelected = (id: string) => setSelected(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]))
   const allSelected = imported.length > 0 && selected.length === imported.length
 
+  /** Re-prices the selected products (or the whole list) with the active rule. */
+  const applyRuleToSelection = () => {
+    const ids = selected.length > 0 ? selected : imported.map(item => item.id)
+    if (ids.length === 0) return
+    setImported(current => current.map(item => (
+      ids.includes(item.id) ? { ...item, retail: applyPricing({ cost: item.cost, retail: item.retail }, rule).price } : item
+    )))
+    notify(`Pricing rule applied to ${ids.length} product${ids.length === 1 ? '' : 's'}`)
+  }
+
+  /** Exports the selected products (or the whole list) as a marketplace flat file. */
+  const exportProducts = () => {
+    const rows = selected.length > 0 ? imported.filter(item => selected.includes(item.id)) : imported
+    if (rows.length === 0) { notify('There is nothing to export yet'); return }
+    downloadCsv(
+      `${exportTarget}-products-${new Date().toISOString().slice(0, 10)}.csv`,
+      flatFileRows(exportTarget, rows),
+    )
+    notify(`${rows.length} product${rows.length === 1 ? '' : 's'} exported as ${FLAT_FILE_LABEL[exportTarget]}`)
+  }
+
+  /** Reads a Shopify export, an Amazon flat file or this app's own export back in. */
+  const importCsvFile = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const drafts = draftsFromCsv(parseCsv(await file.text()))
+      if (drafts.length === 0) { notify(`No product rows found in ${file.name}`); return }
+      const known = new Set(imported.map(item => item.title.trim().toLowerCase()))
+      const fresh = drafts.filter(draft => !known.has(draft.title.trim().toLowerCase()))
+      const stamp = Date.now()
+      const entries: ImportedProduct[] = fresh.map((draft, index) => {
+        const priced = draft.price > 0 ? draft.price : applyPricing({ cost: draft.cost, retail: draft.cost }, rule).price
+        return {
+          id: `csv-${csvSlug(draft.title) || 'row'}-${stamp}-${index}`,
+          title: draft.title,
+          image: draft.image || '/products/packaging-open.jpg',
+          cost: draft.cost,
+          retail: priced,
+          supplier: draft.supplier || 'CSV import',
+          sku: draft.sku || `CSV-${String(index + 1).padStart(4, '0')}`,
+          description: draft.description || undefined,
+          importedAt: new Date().toISOString(),
+        }
+      })
+      const skipped = drafts.length - entries.length
+      if (entries.length > 0) setImported(current => [...entries, ...current])
+      notify(`${entries.length} product${entries.length === 1 ? '' : 's'} imported from ${file.name}${skipped > 0 ? ` · ${skipped} already listed` : ''}`)
+    } catch {
+      notify(`That CSV could not be read · ${file.name}`)
+    }
+  }
+
   const urlBar = (
     <div className="sd-card mb-2 flex flex-wrap items-center gap-2 p-2.5">
       <Link2 className="h-4 w-4 shrink-0 text-slate-400" />
@@ -245,6 +300,17 @@ export function ImportListView() {
         aria-label="Paste supplier product URL"
       />
       <button onClick={() => void importUrl()} disabled={urlBusy} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>{urlBusy ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />} {urlBusy ? 'Reading page…' : 'Import URL'}</button>
+      {/* Works with an empty list too, so a Shopify/Amazon file can be the first import. */}
+      <button onClick={() => csvFile.current?.click()} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]" title="Import a Shopify export, an Amazon flat file or your own export">
+        <FileUp className="h-3 w-3" /> Import CSV
+      </button>
+      <input
+        ref={csvFile}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={event => { void importCsvFile(event.target.files?.[0]); event.target.value = '' }}
+      />
       <button onClick={() => setPricingOpen(true)} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]"><Percent className="h-3 w-3" /> Set Pricing Rule</button>
     </div>
   )
@@ -303,6 +369,33 @@ export function ImportListView() {
             </label>
             <span>{selected.length} of {imported.length} selected</span>
             <button onClick={() => requestPush(imported)} className="sd-btn sd-btn-ghost !py-1 !text-[10px]">Push all {imported.length}</button>
+
+            {/* Bulk actions: reprice, then move the list in and out as a flat file. */}
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={applyRuleToSelection}
+                className="sd-btn sd-btn-ghost !py-1 !text-[10px]"
+                title="Apply your pricing rule to the selected products, or to the whole list"
+              >
+                <Percent className="h-3 w-3" /> Apply pricing ({selected.length > 0 ? selected.length : imported.length})
+              </button>
+              <select
+                value={exportTarget}
+                onChange={event => setExportTarget(event.target.value as FlatFileTarget)}
+                className="sd-input !w-auto !py-1 !text-[10px]"
+                aria-label="CSV export format"
+              >
+                <option value="shopify">Shopify CSV</option>
+                <option value="amazon">Amazon flat file</option>
+              </select>
+              <button
+                onClick={exportProducts}
+                className="sd-btn sd-btn-ghost !py-1 !text-[10px]"
+                title={exportTarget === 'amazon' ? 'Amazon needs a product-id (UPC/EAN) per row — fill it in before uploading' : 'Shopify product CSV of the selected rows'}
+              >
+                <Download className="h-3 w-3" /> Export
+              </button>
+            </div>
           </div>
           <div className="space-y-2">
             {imported.map(item => {

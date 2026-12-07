@@ -11,6 +11,7 @@ import DiscoveryPage from './pages/DiscoveryPage'
 import AppMarketplacePage from './pages/AppMarketplacePage'
 import MyInstalledAppsPage from './pages/MyInstalledAppsPage'
 import PremiumApp from './premium/PremiumApp'
+import SearchPage from './pages/SearchPage'
 import ResetPassword from './pages/ResetPassword'
 import SubscribePage from './pages/SubscribePage'
 import { ShippingProvider } from './components/ShippingProvider'
@@ -45,6 +46,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/top-trending" element={discovery('top-trending')} />
               <Route path="/top-rated" element={discovery('top-rated')} />
               <Route path="/dashboard" element={<PremiumApp />} />
+              <Route path="/search" element={<SearchPage />} />
               <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
               <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
               <Route path="/app" element={<Workspace />} />

@@ -1,7 +1,8 @@
 import { deleteDoc, doc, setDoc } from 'firebase/firestore'
-import { PREMIUM_APPS, isStorePlatform } from './appStore'
+import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { KEYS, getStored, setStored, useStored } from './store'
 import { consumeShopifyReturn } from './shopify'
+import { amazonPlatformId, consumeAmazonReturn, marketplaceById } from './amazon'
 import { db, USERS_COLLECTION } from '../data/firebase'
 import { getValidSession } from '../data/authService'
 
@@ -17,8 +18,23 @@ export type PremiumStore = {
   shop?: string
   /** True only when the platform itself handed back a token for this store. */
   oauth?: boolean
+  /** Marketplace code for a store that belongs to a multi-marketplace platform (Amazon US, UK…). */
+  marketplace?: string
+  /** The state the platform reported, e.g. "Connected". */
+  status?: string
+  /** True while the store was authorized through the clearly labelled demo dialog. */
+  demo?: boolean
   connectedAt: string
   lastSync?: string
+}
+
+/** Name, initial and colour of a store badge, including Amazon's five marketplaces. */
+export function storeBadge(platformId: string): { name: string; initial: string; color: string } {
+  const app = appById(platformId)
+  if (app) return { name: app.name, initial: app.initial, color: app.color }
+  const amazon = /^amazon-([a-z]{2})$/.exec(platformId)
+  if (amazon) return { name: `Amazon ${amazon[1].toUpperCase()}`, initial: 'A', color: '#E47911' }
+  return { name: platformId, initial: (platformId[0] ?? 'S').toUpperCase(), color: '#64748B' }
 }
 
 export const STORE_REGIONS = ['US', 'UK', 'CA', 'AU', 'EU', 'IN'] as const
@@ -43,6 +59,9 @@ async function syncStore(store: PremiumStore) {
         region: store.region,
         sellerId: store.sellerId ?? '',
         shop: store.shop ?? '',
+        marketplace: store.marketplace ?? '',
+        status: store.status ?? 'Connected',
+        demo: store.demo === true,
         oauth: store.oauth === true,
         connectedAt: store.connectedAt,
       },
@@ -89,6 +108,38 @@ function applyShopifyReturn(): PremiumStore | null {
 /** The store Shopify just authorized, read once on load. */
 export const shopifyReturnedStore = applyShopifyReturn()
 
+/**
+ * Applies `?amazon=connected&marketplace=…&selling_partner_id=…` once, after
+ * Seller Central redirects the seller back. The store is already saved in
+ * Firestore by the callback; this puts it in the shell without a re-read.
+ */
+function applyAmazonReturn(): { message: string; store?: PremiumStore } | null {
+  const returned = consumeAmazonReturn()
+  if (!returned) return null
+  if (returned.status !== 'connected') return { message: returned.message }
+
+  const meta = marketplaceById(returned.marketplace)
+  const platformId = amazonPlatformId(returned.marketplace)
+  const entry: PremiumStore = {
+    platformId,
+    name: meta.label,
+    url: meta.host,
+    region: meta.region,
+    sellerId: returned.sellingPartnerId,
+    marketplace: meta.id.toUpperCase(),
+    status: 'Connected',
+    oauth: true,
+    connectedAt: new Date().toISOString(),
+  }
+  const current = getStored<PremiumStore[]>(KEYS.stores, [])
+  setStored(KEYS.stores, [...current.filter(item => item.platformId !== platformId), entry])
+  void syncStore(entry)
+  return { message: returned.message, store: entry }
+}
+
+/** The Amazon store just authorized, read once on load. */
+export const amazonReturned = applyAmazonReturn()
+
 /** Connected stores, shared by the center, the Stores view and product import. */
 export function useStoreConnections() {
   const [stores, setStores] = useStored<PremiumStore[]>(KEYS.stores, [])
@@ -101,6 +152,9 @@ export function useStoreConnections() {
     sellerId?: string
     shop?: string
     oauth?: boolean
+    marketplace?: string
+    status?: string
+    demo?: boolean
   }) => {
     const entry: PremiumStore = {
       platformId: input.platformId,
@@ -110,6 +164,9 @@ export function useStoreConnections() {
       sellerId: input.sellerId?.trim(),
       shop: input.shop,
       oauth: input.oauth,
+      marketplace: input.marketplace,
+      status: input.status,
+      demo: input.demo,
       connectedAt: new Date().toISOString(),
     }
     setStores(current => [...current.filter(item => item.platformId !== entry.platformId), entry])

@@ -13,9 +13,39 @@ import { requireUser } from './_auth'
 import { signState, verifyState } from './_state'
 import { firestoreAdminConfigured, writeUserDocument } from './_firestore'
 
+/** The marketplaces this app can register a store for. */
+const MARKETPLACES: Record<string, { name: string; region: string }> = {
+  us: { name: 'Amazon US', region: 'United States' },
+  uk: { name: 'Amazon UK', region: 'United Kingdom' },
+  ca: { name: 'Amazon CA', region: 'Canada' },
+  de: { name: 'Amazon DE', region: 'Germany' },
+  in: { name: 'Amazon IN', region: 'India' },
+}
+
+const marketplaceOf = (value: unknown) => {
+  const code = String(value ?? '').trim().toLowerCase()
+  return code in MARKETPLACES ? code : 'us'
+}
+
+/* The AMAZON_SPAPI_* names are the documented ones; the older names keep working
+   so an existing deployment does not have to be reconfigured. */
 const appId = () =>
-  process.env.AMAZON_APP_ID?.trim()
+  process.env.AMAZON_SPAPI_APP_ID?.trim()
+  || process.env.AMAZON_APP_ID?.trim()
+  || process.env.AMAZON_SPAPI_CLIENT_ID?.trim()
   || process.env.AMAZON_CLIENT_ID?.trim()
+  || ''
+
+const lwaClientId = () =>
+  process.env.AMAZON_SPAPI_CLIENT_ID?.trim()
+  || process.env.AMAZON_LWA_CLIENT_ID?.trim()
+  || process.env.AMAZON_CLIENT_ID?.trim()
+  || ''
+
+const lwaClientSecret = () =>
+  process.env.AMAZON_SPAPI_CLIENT_SECRET?.trim()
+  || process.env.AMAZON_LWA_CLIENT_SECRET?.trim()
+  || process.env.AMAZON_CLIENT_SECRET?.trim()
   || ''
 
 /**
@@ -36,8 +66,9 @@ async function connect(req: ApiRequest, res: ApiResponse) {
   const user = await requireUser(req, res)
   if (!user) return
 
-  const body = readBody<{ origin?: string }>(req) ?? {}
+  const body = readBody<{ origin?: string; marketplace?: string }>(req) ?? {}
   const origin = String(body.origin ?? '').trim()
+  const marketplace = marketplaceOf(body.marketplace)
   if (!/^https?:\/\/[^/]+$/.test(origin)) {
     send(res, 400, { ok: false, error: 'A valid app origin is required.' })
     return
@@ -55,7 +86,7 @@ async function connect(req: ApiRequest, res: ApiResponse) {
 
   const consent = new URL('https://sellercentral.amazon.com/apps/authorize/consent')
   consent.searchParams.set('application_id', applicationId)
-  consent.searchParams.set('state', signState({ uid: user.uid, origin }))
+  consent.searchParams.set('state', signState({ uid: user.uid, origin, marketplace }))
   consent.searchParams.set('version', 'beta')
 
   send(res, 200, { ok: true, url: consent.toString() })
@@ -72,7 +103,7 @@ function redirect(res: ApiResponse, location: string) {
 }
 
 function callbackUrl(req: ApiRequest) {
-  const configured = process.env.AMAZON_REDIRECT_URI?.trim()
+  const configured = process.env.AMAZON_SPAPI_REDIRECT_URI?.trim() || process.env.AMAZON_REDIRECT_URI?.trim()
   if (configured) return configured
   const host = queryString(req.headers['x-forwarded-host']) || queryString(req.headers.host)
   const proto = queryString(req.headers['x-forwarded-proto']) || 'https'
@@ -105,8 +136,9 @@ async function callback(req: ApiRequest, res: ApiResponse) {
 
   const code = queryString(req.query?.spapi_oauth_code) || queryString(req.query?.code)
   const sellingPartnerId = queryString(req.query?.selling_partner_id)
-  const clientId = process.env.AMAZON_LWA_CLIENT_ID?.trim()
-  const clientSecret = process.env.AMAZON_LWA_CLIENT_SECRET?.trim()
+  const marketplace = marketplaceOf(state.marketplace)
+  const clientId = lwaClientId()
+  const clientSecret = lwaClientSecret()
 
   if (!code) {
     redirect(res, `${origin}/dashboard?amazon=incomplete`)
@@ -141,19 +173,24 @@ async function callback(req: ApiRequest, res: ApiResponse) {
       return
     }
 
-    const saved = await writeUserDocument(state.uid, 'connections', 'amazon-us', {
-      appId: 'amazon-us',
-      name: 'Amazon US',
+    const store = MARKETPLACES[marketplace]
+    const saved = await writeUserDocument(state.uid, 'connections', `amazon-${marketplace}`, {
+      appId: `amazon-${marketplace}`,
+      name: store.name,
       kind: 'store',
-      account: sellingPartnerId || 'Amazon seller',
-      region: 'United States',
-      storefront: 'Amazon US',
+      account: sellingPartnerId || `${store.name} seller`,
+      region: store.region,
+      storefront: store.name,
+      marketplace: marketplace.toUpperCase(),
+      sellingPartnerId,
+      status: 'Connected',
       method: 'oauth',
       connectedAt: new Date().toISOString(),
       refreshToken: payload.refresh_token,
     })
 
-    redirect(res, `${origin}/dashboard?amazon=${saved ? 'connected' : 'save-failed'}`)
+    const query = `marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`
+    redirect(res, `${origin}/dashboard?amazon=${saved ? 'connected' : 'save-failed'}&${query}`)
   } catch {
     redirect(res, `${origin}/dashboard?amazon=exchange-failed`)
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
-  ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
+  ArrowLeft, ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
 import {
@@ -48,6 +49,13 @@ export default function SearchView() {
   const [rule] = usePricingRule()
   const { stores } = useStoreConnections()
   const latest = useRef(0)
+  const navigate = useNavigate()
+
+  /* The results live on their own route, so Back returns to the page before it. */
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/dashboard')
+  }
 
   const supplier = (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all'
 
@@ -273,9 +281,14 @@ export default function SearchView() {
             Spocket and Zendrop.
           </p>
         </div>
-        <button onClick={() => openStoreCenter('shopify')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">
-          <Store className="h-3.5 w-3.5" /> My Stores
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button onClick={goBack} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]" title="Back to the previous page">
+            <ArrowLeft className="h-3.5 w-3.5" /> Back
+          </button>
+          <button onClick={() => openStoreCenter('shopify')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">
+            <Store className="h-3.5 w-3.5" /> My Stores
+          </button>
+        </div>
       </div>
 
       <form
@@ -321,6 +334,7 @@ export default function SearchView() {
               ? <>Results for “<span className="font-bold text-slate-900">{query}</span>”</>
               : 'Trending products from the live supplier feeds'}
           </span>
+          <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 sm:inline">/search</span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
             {loading
               ? `${items.length} products · ${answered}/12 sources · ${(elapsed / 1000).toFixed(1)}s`

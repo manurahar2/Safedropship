@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Search, ShieldCheck, X } from 'lucide-react'
 import {
   PremiumContext, CURRENCIES, type CurrencyCode, type Language, type PremiumUser,
@@ -8,7 +9,7 @@ import { type CollectionId, type SupplierId, type TrendProduct } from './catalog
 import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
 import { apiService } from '../data/apiService'
-import { signOutUser } from '../data/authService'
+import { getCurrentUserId, signOutUser } from '../data/authService'
 import { useStore } from '../data/useStore'
 import TopBar from './TopBar'
 import CategoryStrip from './CategoryStrip'
@@ -24,7 +25,9 @@ import AiAssistant from './AiAssistant'
 import TrendingGrid from './TrendingGrid'
 import SearchView from './SearchView'
 import StoreConnectionCenter from './StoreConnectionCenter'
-import { shopifyReturnedStore } from './storeConnections'
+import BackdropVideo from '../components/BackdropVideo'
+import { amazonReturned, shopifyReturnedStore } from './storeConnections'
+import { useWorkspaceSync } from './persistence'
 import {
   ActivityView, BrandsView, CartView, CommunityView, CustomizationView, DisputesView,
   FavoritesView, FulfillmentView, InventoryView, MyProductsView,
@@ -38,13 +41,17 @@ function accountIdFor(email: string): string {
   return `SD-${hash.toString(36).toUpperCase().padStart(8, '0').slice(0, 8)}`
 }
 
-export default function PremiumApp({ initialView = 'home' }: { initialView?: string }) {
+export default function PremiumApp({ initialView = 'home', initialQuery = '' }: { initialView?: string; initialQuery?: string }) {
   const auth = useStore().auth
+  const navigate = useNavigate()
+  const location = useLocation()
   const theme = useThemeEngine()
-  const [view, setView] = useState(initialView)
+  /* A dashboard section opened from the results page carries its name in `?v=`,
+     so the URL and the visible page never disagree. */
+  const [view, setView] = useState(() => new URLSearchParams(window.location.search).get('v') ?? initialView)
   const [rail, setRail] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [searchTick, setSearchTick] = useState(0)
   const [searchBusy, setSearchBusy] = useState(false)
   const [collection, setCollection] = useState<CollectionId | 'all'>('all')
@@ -58,9 +65,14 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   const [authMode, setAuthMode] = useState<'login' | 'register' | null>(null)
   const [info, setInfo] = useState<{ title: string; body: string[] } | null>(null)
   const [toast, setToast] = useState(() => (
-    shopifyReturnedStore ? `${shopifyReturnedStore.name} authorized · products can now be pushed to Shopify` : ''
+    shopifyReturnedStore
+      ? `${shopifyReturnedStore.name} authorized · products can now be pushed to Shopify`
+      : amazonReturned?.message ?? ''
   ))
   const toastTimer = useRef<number | null>(null)
+
+  /* The import list, favourites, pricing rule and stores follow the account. */
+  useWorkspaceSync(getCurrentUserId())
 
   const notify = useCallback((message: string) => {
     setToast(message)
@@ -106,19 +118,42 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
     setView(next)
     setMobileOpen(false)
     window.setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 0)
-  }, [])
+    /* Leaving the results route keeps the address bar truthful. */
+    if (location.pathname === '/search' && next !== 'search') {
+      navigate(`/dashboard?v=${encodeURIComponent(next)}`, { replace: true })
+    }
+  }, [navigate, location.pathname])
 
   const openAppStore = useCallback((tab: 'all' | 'installed' = 'all') => setAppStore({ open: true, tab }), [])
   const openStoreCenter = useCallback((platformId?: string) => setStoreCenter({ open: true, platformId }), [])
 
   /** Global search always opens its own results page, never the dashboard. */
   const search = useCallback((term: string) => {
-    setQuery(term.trim())
+    const trimmed = term.trim()
+    setQuery(trimmed)
     setCollection('all')
     setView('search')
     setMobileOpen(false)
     setSearchTick(current => current + 1)
-  }, [])
+    const target = `/search${trimmed ? `?q=${encodeURIComponent(trimmed)}` : ''}`
+    navigate(target, { replace: location.pathname === '/search' })
+  }, [navigate, location.pathname])
+
+  /* Back/forward on the results route updates the box and reads that keyword.
+     Adjusted during render, so the input never paints a stale term for a frame. */
+  const routeQuery = location.pathname === '/search'
+    ? new URLSearchParams(location.search).get('q') ?? ''
+    : null
+  const [lastRouteQuery, setLastRouteQuery] = useState<string | null>(routeQuery)
+  if (routeQuery !== null && routeQuery !== lastRouteQuery) {
+    setLastRouteQuery(routeQuery)
+    if (routeQuery !== query) {
+      setQuery(routeQuery)
+      setView('search')
+      setSearchTick(current => current + 1)
+    }
+  }
+
   const openInfo = useCallback((title: string, body: string[]) => setInfo({ title, body }), [])
   const openAuth = useCallback((mode: 'login' | 'register') => setAuthMode(mode), [])
   const openProduct = useCallback((next: TrendProduct) => setProduct(next), [])
@@ -201,7 +236,8 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
       openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
-      <div className="sd-shell flex h-dvh flex-col overflow-hidden">
+      <BackdropVideo tone="light" />
+      <div className="sd-shell sd-shell-on-video flex h-dvh flex-col overflow-hidden">
         <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
         <CategoryStrip />
 

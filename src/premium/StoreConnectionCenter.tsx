@@ -2,10 +2,10 @@ import { useState } from 'react'
 import {
   CheckCircle2, Plug, RefreshCw, ShieldCheck, Store, Trash2, X,
 } from 'lucide-react'
-import { appById } from './appStore'
 import { usePremium } from './context'
-import { STORE_PLATFORMS, STORE_REGIONS, useStoreConnections, type PremiumStore } from './storeConnections'
+import { STORE_PLATFORMS, STORE_REGIONS, storeBadge, useStoreConnections, type PremiumStore } from './storeConnections'
 import { startShopifyConnect } from './shopify'
+import AmazonConnect from './AmazonConnect'
 import TrustBadge from './TrustBadge'
 
 type Errors = Partial<Record<'name' | 'url' | 'email' | 'region', string>>
@@ -121,7 +121,9 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
               {existing ? `Manage ${existing.name}` : 'Store details'}
             </div>
 
-            {!existing && (
+            {platform === 'amazon' && <AmazonConnect onDone={onClose} />}
+
+            {platform !== 'amazon' && !existing && (
               <form onSubmit={submit} className="space-y-2.5" noValidate>
                 <label className="block">
                   <span className="sd-label">Platform</span>
@@ -178,7 +180,7 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
               </form>
             )}
 
-            {existing && (
+            {platform !== 'amazon' && existing && (
               <div className="space-y-2">
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] text-emerald-800">
                   {existing.oauth ? 'Authorized' : 'Connected'} · {existing.name} · {existing.region} · {existing.url}
@@ -210,16 +212,15 @@ export default function StoreConnectionCenter({ initialPlatform, onClose }: { in
             ) : (
               <div className="space-y-2">
                 {stores.map(store => {
-                  const platformApp = appById(store.platformId)
                   return (
                     <div key={store.platformId} className="rounded-lg border border-emerald-200 bg-white p-2.5">
                       <div className="flex items-center gap-2">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white" style={{ background: platformApp?.color ?? 'var(--sd-s)' }}>
-                          {platformApp?.initial ?? 'S'}
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white" style={{ background: storeBadge(store.platformId).color }}>
+                          {storeBadge(store.platformId).initial}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[12px] font-bold text-slate-900">{store.name}</div>
-                          <div className="truncate text-[10px] text-slate-500">{platformApp?.name ?? store.platformId} · {store.region} · {store.url}</div>
+                          <div className="truncate text-[10px] text-slate-500">{storeBadge(store.platformId).name} · {store.region} · {store.url}</div>
                         </div>
                         <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Connected</span>
                       </div>
