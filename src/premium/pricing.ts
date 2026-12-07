@@ -50,8 +50,24 @@ export const DEFAULT_PRICING: PricingRule = {
 /** Marketplace referral + processing + platform commission, used by the lock. */
 export const PLATFORM_FEE_RATE = 0.195
 
+/**
+ * A rule read from storage can be a partial object left by an older version, or
+ * `null` from a workspace synced before any rule existed. Every field the engine
+ * reads is filled from the default, so a rule is always a complete rule.
+ */
+export function asPricingRule(value: unknown): PricingRule {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_PRICING
+  const stored = value as Partial<PricingRule>
+  return {
+    ...DEFAULT_PRICING,
+    ...stored,
+    tiers: Array.isArray(stored.tiers) && stored.tiers.length > 0 ? stored.tiers : DEFAULT_PRICING.tiers,
+  }
+}
+
 export function usePricingRule() {
-  return useStored<PricingRule>(PRICING_KEY, DEFAULT_PRICING)
+  const [value, setValue] = useStored<PricingRule>(PRICING_KEY, DEFAULT_PRICING)
+  return [asPricingRule(value), setValue] as const
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100
@@ -140,8 +156,10 @@ export type PricedProduct = { price: number; compareAt: number; profit: number; 
  */
 export function applyPricing(
   product: { cost: number; retail: number },
-  rule: PricingRule,
+  storedRule: PricingRule | null | undefined,
 ): PricedProduct {
+  /* A missing rule must price like the default, never throw inside a render. */
+  const rule = asPricingRule(storedRule)
   const cost = Math.max(0, product.cost)
   const retail = Math.max(0, product.retail)
   let price = rawPrice(cost, rule, retail)

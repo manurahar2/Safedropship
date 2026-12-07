@@ -23,7 +23,16 @@ function readRaw<T>(key: string, fallback: T): T {
 
 export function getStored<T>(key: string, fallback: T): T {
   if (!cache.has(key)) cache.set(key, readRaw(key, fallback))
-  return cache.get(key) as T
+  const value = cache.get(key)
+  /* A key first read with a `null` fallback must not poison every later read:
+     the workspace mirror reads a key that was never written, and without this
+     `useStored(PRICING_KEY, DEFAULT_PRICING)` would then hand every caller null
+     and the home page crashed on `rule.mode`. */
+  if (value === null || value === undefined) {
+    cache.set(key, fallback)
+    return fallback
+  }
+  return value as T
 }
 
 export function setStored<T>(key: string, value: T) {

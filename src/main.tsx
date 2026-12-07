@@ -6,6 +6,7 @@ import AppRoutes from './routes'
 import { ShippingProvider } from './components/ShippingProvider'
 import AuthBoot from './components/AuthBoot'
 import PlanProvider from './components/PlanProvider'
+import AppErrorBoundary from './components/AppErrorBoundary'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -13,7 +14,9 @@ createRoot(document.getElementById('root')!).render(
       <PlanProvider>
         <ShippingProvider>
           <AuthBoot>
-            <AppRoutes />
+            <AppErrorBoundary>
+              <AppRoutes />
+            </AppErrorBoundary>
           </AuthBoot>
         </ShippingProvider>
       </PlanProvider>

@@ -20,6 +20,7 @@ import SearchView from './SearchView'
 import BackdropVideo from '../components/BackdropVideo'
 import { amazonReturned, shopifyReturnedStore } from './storeConnections'
 import { useWorkspaceSync } from './persistence'
+import AppErrorBoundary from '../components/AppErrorBoundary'
 
 /* ------------------------------------------------------------------ chunks */
 /* Every dashboard section is its own download, fetched the first time the
@@ -317,7 +318,12 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
 
           <main className="relative z-10 min-w-0 flex-1 overflow-y-auto">
             <div className={`mx-auto w-full max-w-[1700px] px-3 pt-4 lg:px-5 ${bareSearch ? 'pb-10 lg:pb-6' : 'pb-20 lg:pb-4'}`}>
-              <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
+              {/* One section failing must never blank the shell: it asks to be retried
+                  while the sidebar and header stay usable. Keyed by view, so opening
+                  another section clears the error. */}
+              <AppErrorBoundary key={view} compact label={`“${view}”`}>
+                <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
+              </AppErrorBoundary>
               {view === 'home' && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                   <ShieldCheck className="h-4 w-4 text-emerald-500" />
