@@ -19,7 +19,7 @@
  */
 
 import { firestoreAdminConfigured, getDocument, setDocument } from './_firestore.js'
-import { cacheKeyFor, readCached, TTL_SEARCH, TTL_TRENDING } from './_liveCache.js'
+import { cacheKeyFor, prewarmed, readCached, TTL_SEARCH, TTL_TRENDING } from './_liveCache.js'
 
 export type SearchQuota = {
   /** False when this search would go over the user's window. */
@@ -113,7 +113,10 @@ export async function isCachedKeyword(options: {
     cacheKeyFor(options),
     trending ? TTL_TRENDING : TTL_SEARCH,
   )
-  return cached !== null
+  if (cached) return true
+  /* A prewarmed keyword is answered from the bundled snapshot too: it reads no
+     supplier page, so it must not spend the budget either. */
+  return prewarmed(options) !== null
 }
 
 /** A message a seller can act on, rather than a bare 429. */

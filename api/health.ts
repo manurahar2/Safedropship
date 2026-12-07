@@ -145,6 +145,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         hitRatePercent: Math.round(cache.hitRate * 100),
         writes: cache.writes,
         entries: cache.entries,
+        prewarmedKeywords: cache.prewarmKeywords,
+        prewarmHits: cache.prewarmHits,
         since: new Date(cache.since).toISOString(),
         ttlMinutes: { keyword: minutes(TTL_SEARCH), trending: minutes(TTL_TRENDING) },
       },

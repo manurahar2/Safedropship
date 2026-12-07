@@ -18,7 +18,7 @@
  */
 
 import { fetchWithTimeout } from './_http.js'
-import { cacheKeyFor, readCached, TTL_SEARCH, TTL_TRENDING, writeCached } from './_liveCache.js'
+import { cacheKeyFor, prewarmed, readCached, TTL_SEARCH, TTL_TRENDING, writeCached } from './_liveCache.js'
 import {
   dedupeRows, FALLBACK_INDEX_ROUTES, hydrateRow, hydrationTargets, INDEX_ROUTES, indexRowTitle, parseProductDetail,
   parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
@@ -53,6 +53,8 @@ export type LiveSearchPayload = {
   source: 'server'
   /** When the rows were read, if this reply came from the shared cache. */
   cachedAt?: number
+  /** Which store answered: this instance's cache, or the bundled snapshot. */
+  cachedFrom?: 'instance' | 'prewarm'
 }
 
 type PageJob = {
@@ -449,6 +451,21 @@ export async function runLiveSearch(options: LiveSearchOptions): Promise<LiveSea
       pagesRead: cached.pagesRead,
       source: 'server',
       cachedAt: cached.savedAt,
+      cachedFrom: 'instance',
+    }
+  }
+
+  /* A cold instance has an empty cache; the bundled snapshot (`_prewarmData.ts`)
+     still answers the common keywords without reading a supplier page. */
+  const snapshot = prewarmed(options)
+  if (snapshot) {
+    return {
+      items: snapshot.items,
+      statuses: snapshot.statuses,
+      pagesRead: snapshot.pagesRead,
+      source: 'server',
+      cachedAt: snapshot.savedAt,
+      cachedFrom: 'prewarm',
     }
   }
 
@@ -502,6 +519,21 @@ export async function runLiveSearchStream(
       pagesRead: cached.pagesRead,
       source: 'server',
       cachedAt: cached.savedAt,
+      cachedFrom: 'instance',
+    }
+  }
+
+  /* A cold instance has an empty cache; the bundled snapshot (`_prewarmData.ts`)
+     still answers the common keywords without reading a supplier page. */
+  const snapshot = prewarmed(options)
+  if (snapshot) {
+    return {
+      items: snapshot.items,
+      statuses: snapshot.statuses,
+      pagesRead: snapshot.pagesRead,
+      source: 'server',
+      cachedAt: snapshot.savedAt,
+      cachedFrom: 'prewarm',
     }
   }
 
