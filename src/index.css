@@ -301,3 +301,52 @@ body {
 
 /* The shell lets the backdrop show through; cards keep their own surface. */
 .sd-shell.sd-shell-on-video { background: transparent; }
+
+/* ------------------------------------------------------------------
+   Product photos: a light placeholder while they arrive and a small
+   labelled block when they never do, so no card is ever a blank hole.
+   ------------------------------------------------------------------ */
+.sd-img-pending { background: linear-gradient(180deg, #eef1f6 0%, #e4e9f2 100%); }
+.sd-img-ready { animation: sd-img-in .18s ease-out; }
+@keyframes sd-img-in { from { opacity: .35; } to { opacity: 1; } }
+.sd-img-fallback {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: .15rem; overflow: hidden; text-align: center;
+  background: repeating-linear-gradient(45deg, #eef1f6 0 6px, #e6ebf3 6px 12px);
+}
+.sd-img-fallback-label {
+  max-width: 100%; padding: 0 .2rem; font-size: .5rem; font-weight: 700;
+  letter-spacing: .02em; text-transform: uppercase; color: #64748b;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Placeholder for a route chunk that is still arriving. Static on purpose. */
+.sd-boot {
+  min-height: 100dvh; display: grid; place-content: center; gap: .8rem;
+  padding: 1.5rem; background: #0F172A;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.sd-boot-card {
+  width: min(78vw, 360px); border-radius: 16px; padding: 1rem; display: grid; gap: .5rem;
+  border: 1px solid rgba(148, 163, 184, .22); background: rgba(30, 41, 59, .55);
+}
+.sd-boot-dot { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #9F1239, #800020); }
+.sd-boot-line { height: 8px; border-radius: 999px; background: rgba(148, 163, 184, .25); }
+.sd-boot-short { width: 60%; }
+.sd-boot-text { text-align: center; font-size: .72rem; font-weight: 600; color: #94a3b8; }
+
+/* ------------------------------------------------------------------
+   Lite mode: Save-Data, a 2G/3G link or prefers-reduced-data. The
+   video, the frosted blur and every long transition stand down so the
+   first search is not competing with decoration for bandwidth.
+   ------------------------------------------------------------------ */
+html[data-sd-lite="true"] .sd-backdrop video { display: none; }
+html[data-sd-lite="true"] .sd-backdrop-glass { backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-sd-lite="true"] .sd-shell * { transition-duration: 0s !important; transition-delay: 0s !important; }
+html[data-sd-lite="true"] .animate-pulse,
+html[data-sd-lite="true"] .marquee-track,
+html[data-sd-lite="true"] .ribbon-track { animation: none !important; }
+html[data-sd-lite="true"] .sd-img-ready { animation: none; }
+html[data-sd-lite="true"] .backdrop-blur-sm,
+html[data-sd-lite="true"] .sd-dropdown { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-sd-lite="true"] .sd-shell { background: var(--sd-bg); }

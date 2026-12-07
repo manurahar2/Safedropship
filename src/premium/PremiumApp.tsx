@@ -5,6 +5,7 @@ import {
   PremiumContext, CURRENCIES, type CurrencyCode, type Language, type PremiumUser,
 } from './context'
 import { useThemeEngine } from './theme'
+import { useLiteAttribute } from './network'
 import { type CollectionId, type SupplierId, type TrendProduct } from './catalog'
 import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
@@ -46,6 +47,8 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
   const navigate = useNavigate()
   const location = useLocation()
   const theme = useThemeEngine()
+  /* Save-Data / 2G-3G turns off the video, the blur and the long transitions. */
+  useLiteAttribute()
   /* A dashboard section opened from the results page carries its name in `?v=`,
      so the URL and the visible page never disagree. */
   const [view, setView] = useState(() => new URLSearchParams(window.location.search).get('v') ?? initialView)

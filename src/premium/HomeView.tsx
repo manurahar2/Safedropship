@@ -9,6 +9,7 @@ import { useLiveFeed } from './live'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored } from './store'
 import TrendingGrid from './TrendingGrid'
+import ProductImage from './ProductImage'
 
 const CHECK_ITEMS: { id: string; label: string; icon: LucideIcon; tone: string; target: string }[] = [
   { id: 'ticket', label: 'Ticket', icon: Ticket, tone: '#2563EB', target: 'ticket' },
@@ -262,7 +263,7 @@ export default function HomeView() {
                   className="flex w-full items-center gap-2 rounded-lg p-1 text-left hover:bg-slate-50"
                   title={product.url ? `Open this product on ${product.supplier}` : product.title}
                 >
-                  <img src={product.image} alt={product.title} className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                  <ProductImage src={product.image} alt={product.title} icon={false} className="h-9 w-9 shrink-0 rounded-lg object-cover" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[10.5px] font-semibold text-slate-800">{product.title}</span>
                     <span className="block text-[9px] text-slate-500">

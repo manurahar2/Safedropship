@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
+  ArrowLeft, ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, RefreshCw, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
 import {
@@ -15,7 +15,16 @@ import {
 } from './pricing'
 import { useStoreConnections } from './storeConnections'
 import { pushToShopify } from './shopify'
+import { useLiteMode } from './network'
+import ProductImage from './ProductImage'
 import SupplierChips from './SupplierChips'
+
+/** After this long with no cards, the page stops waiting on a skeleton grid. */
+const SLOW_AFTER_MS = 2800
+/** Hard budget for one read: whatever arrived is what the seller sees. */
+const READ_BUDGET_MS = 20000
+/** The same budget in the words the page uses, so the copy cannot drift. */
+const READ_BUDGET_SEC = READ_BUDGET_MS / 1000
 
 type Sort = 'default' | 'margin' | 'cost' | 'sold'
 
@@ -33,11 +42,21 @@ export default function SearchView() {
   const [term, setTerm] = useState(query)
   const [sort, setSort] = useState<Sort>('default')
   const [singleUnit, setSingleUnit] = useState(false)
-  const [result, setResult] = useState<LiveResult | null>(null)
+  /* A repeat search paints its saved answer in the very commit that mounts this
+     route, so the click lands on cards instead of an empty grid. */
+  const [result, setResult] = useState<LiveResult | null>(() => (
+    query.trim() && !isProductUrl(query)
+      ? cachedSearch(query, { supplier: (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all' })
+      : null
+  ))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   /* Paint from a saved answer on the first frame, then refresh underneath. */
-  const [instant, setInstant] = useState(false)
+  const [instant, setInstant] = useState(() => Boolean(result))
+  /* Slow link: stop blocking on the skeleton, keep reading in the background. */
+  const [slow, setSlow] = useState(false)
+  const [stalled, setStalled] = useState(false)
+  const lite = useLiteMode()
   const [answered, setAnswered] = useState(0)
   const [elapsed, setElapsed] = useState(0)
   const startedAt = useRef(0)
@@ -49,7 +68,18 @@ export default function SearchView() {
   const [rule] = usePricingRule()
   const { stores } = useStoreConnections()
   const latest = useRef(0)
+  /* One read at a time: a new search cancels the one it replaces. */
+  const abortRef = useRef<AbortController | null>(null)
+  const slowTimer = useRef<number | null>(null)
+  const budgetTimer = useRef<number | null>(null)
   const navigate = useNavigate()
+
+  /* Leaving the page stops the supplier reads instead of letting them run on. */
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    if (slowTimer.current) window.clearTimeout(slowTimer.current)
+    if (budgetTimer.current) window.clearTimeout(budgetTimer.current)
+  }, [])
 
   /* The results live on their own route, so Back returns to the page before it. */
   const goBack = () => {
@@ -79,6 +109,13 @@ export default function SearchView() {
   const run = useCallback((keyword: string, only: LiveSupplierName | 'all', force = false) => {
     const ticket = latest.current + 1
     latest.current = ticket
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    /* Timers are held per run too: a run that is replaced must never clear the
+       deadline its successor just armed. */
+    let slowId = 0
+    let budgetId = 0
     /* The request starts on the next tick so the effect never sets state
        synchronously; a stale reply is dropped by its ticket. */
     Promise.resolve()
@@ -89,6 +126,21 @@ export default function SearchView() {
         setError('')
         setAnswered(0)
         setElapsed(0)
+        setStalled(false)
+        setSlow(false)
+        /* Two deadlines, neither of which blocks the page: after three seconds an
+           empty grid stops pretending to be loading, and at twenty seconds the
+           read is cut off with an honest note instead of hanging. */
+        if (slowTimer.current) window.clearTimeout(slowTimer.current)
+        slowId = window.setTimeout(() => {
+          if (latest.current === ticket) setSlow(true)
+        }, SLOW_AFTER_MS)
+        slowTimer.current = slowId
+        if (budgetTimer.current) window.clearTimeout(budgetTimer.current)
+        budgetId = window.setTimeout(() => {
+          if (latest.current === ticket) controller.abort()
+        }, READ_BUDGET_MS)
+        budgetTimer.current = budgetId
         startedAt.current = Date.now()
         /* A saved answer for this keyword paints on the first frame; the fresh
            read replaces it when it lands, so the grid is never blank. */
@@ -120,7 +172,7 @@ export default function SearchView() {
         /* A prefetch started while the seller was typing has already asked the
            suppliers, so pressing Search follows it: what it has paints at once,
            the rest keeps arriving, and nothing is read twice. */
-        const read = () => searchLive(trimmed, { supplier: only, force, onPartial })
+        const read = () => searchLive(trimmed, { supplier: only, force, onPartial, signal: controller.signal })
         const warm = force ? null : claimPrefetch(trimmed, only)
         if (!warm) return read()
         warm.partials.forEach(onPartial)
@@ -142,11 +194,22 @@ export default function SearchView() {
       })
       .catch(caught => {
         if (latest.current !== ticket) return
-        setResult(null)
+        /* A read cut off by its own budget keeps the cards it already painted. */
+        const timedOut = controller.signal.aborted
+        if (!timedOut) setResult(null)
         setInstant(false)
-        setError(caught instanceof Error ? caught.message : 'The supplier storefronts did not answer')
+        setStalled(timedOut)
+        setError(timedOut ? '' : caught instanceof Error ? caught.message : 'The supplier storefronts did not answer')
       })
       .finally(() => {
+        if (slowTimer.current === slowId) {
+          window.clearTimeout(slowId)
+          slowTimer.current = null
+        }
+        if (budgetTimer.current === budgetId) {
+          window.clearTimeout(budgetId)
+          budgetTimer.current = null
+        }
         if (latest.current !== ticket) return
         setLoading(false)
         setSearchBusy(false)
@@ -345,6 +408,19 @@ export default function SearchView() {
               saved results · refreshing live
             </span>
           )}
+          {stalled && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
+              read stopped at the {READ_BUDGET_SEC}s budget · showing what arrived
+            </span>
+          )}
+          {lite && (
+            <span
+              className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500"
+              title="Save-Data or a slow link: the background video is off, animations are reduced and product photos are 240px thumbnails"
+            >
+              Lite mode · data saver
+            </span>
+          )}
           {supplier !== 'all' && (
             <button
               type="button"
@@ -416,9 +492,9 @@ export default function SearchView() {
         </div>
       )}
 
-      {loading && items.length === 0 && (
+      {loading && items.length === 0 && !slow && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-          {Array.from({ length: 15 }, (_, index) => (
+          {Array.from({ length: lite ? 6 : 15 }, (_, index) => (
             <div key={index} className="sd-card animate-pulse overflow-hidden">
               <div className="h-44 bg-slate-100" />
               <div className="space-y-1.5 p-2.5">
@@ -428,6 +504,35 @@ export default function SearchView() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Past the deadline the page stays usable: four cheap placeholders, the
+          live source count and a way to read again — never a stuck skeleton. */}
+      {loading && items.length === 0 && slow && (
+        <div className="sd-card p-4">
+          <div className="flex items-center gap-2 text-[12px] font-bold text-slate-700">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Suppliers are still answering
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            {stalled
+              ? `This read used its full ${READ_BUDGET_SEC} second budget on this connection. Nothing arrived in time — press Refresh results, or open the keyword straight on a supplier site.`
+              : `Slow connection: ${answered}/12 sources have reported so far. The page stays usable and each card appears the moment its supplier page lands.`}
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="overflow-hidden rounded-lg border border-slate-200">
+                <div className="h-16 bg-slate-100" />
+                <div className="space-y-1 p-1.5">
+                  <div className="h-2 rounded bg-slate-100" />
+                  <div className="h-2 w-2/3 rounded bg-slate-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <button onClick={() => run(query.trim(), supplier, true)} className="sd-btn sd-btn-ghost mt-3 !py-1.5 !text-[11px]">
+            <RefreshCw className="h-3 w-3" /> Refresh results
+          </button>
         </div>
       )}
 
@@ -461,12 +566,16 @@ export default function SearchView() {
         <div className="sd-card flex flex-col items-center gap-2 p-10 text-center">
           {error ? <X className="h-6 w-6 text-rose-400" /> : <Package className="h-6 w-6 text-slate-400" />}
           <div className="text-sm font-bold text-slate-700">
-            {error ? 'The supplier storefronts did not answer' : 'No live product matched this search'}
+            {error
+              ? 'The supplier storefronts did not answer'
+              : stalled ? 'The read ran out of time' : 'No live product matched this search'}
           </div>
           <p className="max-w-xl text-[12px] leading-relaxed text-slate-500">
             {error
               ? `${error}. Wait a moment and press Refresh results.`
-              : supplier === 'Made-in-China'
+              : stalled
+                ? `No supplier page answered inside the ${READ_BUDGET_SEC} second budget on this connection. Press Refresh results to keep reading, or open the keyword on a supplier site.`
+                : supplier === 'Made-in-China'
                 ? `${supplier} is read by the server proxy. Choose “All suppliers” to read the other sources as well, or paste a product URL.`
                 : 'Try a shorter keyword, paste a product URL, or press Refresh results.'}
           </p>
@@ -525,12 +634,11 @@ function ResultCard({ product, priced, landed, fmt, imported, pushed, pushing, o
         className="relative block h-44 cursor-pointer overflow-hidden bg-slate-100"
         title={product.url ? `Open this product on ${product.supplier}` : product.title}
       >
-        <img
+        <ProductImage
           src={product.image}
           alt={product.title}
-          loading="lazy"
+          supplier={product.supplier}
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-          onError={event => { (event.currentTarget as HTMLImageElement).style.opacity = '0' }}
         />
         <span className="absolute left-1.5 top-1.5 rounded-md bg-slate-900/90 px-1.5 py-0.5 text-[10px] font-bold text-white">{product.supplier}</span>
         {product.moqUnits && (

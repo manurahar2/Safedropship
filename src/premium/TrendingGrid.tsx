@@ -9,6 +9,7 @@ import { KEYS, useStored, type ImportedProduct } from './store'
 import { applyPricing, estimateShipping, usePricingRule, type PricedProduct } from './pricing'
 import { SHIP_TO, bestLane, type Lane, type WarehouseCountry } from './shipping'
 import { supplierHomeUrl, supplierProductUrl } from './logins'
+import ProductImage from './ProductImage'
 
 const BATCH = 50
 
@@ -337,7 +338,12 @@ function ProductCard({ row, onImport, imported, fmt }: {
   return (
     <article className="sd-card sd-card-hover group flex flex-col overflow-hidden">
       <a href={href} target="_blank" rel="noopener noreferrer" className="relative block h-36 overflow-hidden bg-slate-100 text-left" aria-label={`Open ${product.title} on ${product.supplier}`}>
-        <img src={product.image} alt={product.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+        <ProductImage
+          src={product.image}
+          alt={product.title}
+          supplier={product.supplier}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
         <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/90 px-1.5 py-0.5 text-[8.5px] font-bold text-white">{product.marketBadge}</span>
         <span className="absolute bottom-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8.5px] font-bold text-slate-700">{product.supplier}</span>
       </a>

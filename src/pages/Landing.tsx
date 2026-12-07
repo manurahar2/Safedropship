@@ -14,6 +14,7 @@ import UltraPremiumHero from '../components/UltraPremiumHero'
 import { AUTH_CHANGED_EVENT, readSession } from '../data/authService'
 import CatalogGrid from '../components/CatalogGrid'
 import BackdropVideo from '../components/BackdropVideo'
+import { useLiteAttribute } from '../premium/network'
 import MOQFilter, { type MoqMode } from '../components/MOQFilter'
 import { allowsSinglePiece, isBulkSupplier } from '../data/productMedia'
 import { RoutePill, ShipFromToBar } from '../components/ShippingProvider'
@@ -33,6 +34,8 @@ const faqs = [
 
 export default function Landing() {
   const navigate = useNavigate()
+  /* A metered or 2G/3G link gets the gradient instead of the video and the marquee. */
+  useLiteAttribute()
   const [searchParams] = useSearchParams()
   const requestedNext = searchParams.get('next')
   const nextPath = requestedNext?.startsWith('/') ? requestedNext : '/dashboard'
