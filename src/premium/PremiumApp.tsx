@@ -219,6 +219,9 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
     ? 'Top Trending Worldwide Products'
     : `${collection.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' ')} Products`
 
+  /* The results route is a page of its own, not the dashboard with a grid on it. */
+  const bareSearch = view === 'search'
+
   const renderView = () => {
     if (view.startsWith('app:')) return <AppWorkspaceView appId={view.slice(4)} />
     switch (view) {
@@ -285,17 +288,35 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
       user, setUser: setSessionUser, openAuth,
     }}>
       <div className="sd-shell sd-shell-on-video flex h-dvh flex-col overflow-hidden">
-        <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
-        <CategoryStrip />
+        {/* Results are their own page: a slim search bar and the grid, without
+            the dashboard sidebar, category strip or footer. */}
+        {bareSearch ? (
+          <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2.5 lg:px-5">
+            <span className="flex items-center gap-1.5 text-[13px] font-extrabold text-slate-900">
+              <span className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-black text-white" style={{ background: 'var(--sd-s)' }}>S</span>
+              SafeDropship
+            </span>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">Product search</span>
+            <div className="ml-auto flex items-center gap-1.5">
+              <button onClick={() => openAppStore('installed')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">My apps</button>
+              <button onClick={() => go('home')} className="sd-btn sd-btn-ghost !py-1.5 !text-[11px]">Back to dashboard</button>
+            </div>
+          </header>
+        ) : (
+          <>
+            <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
+            <CategoryStrip />
+          </>
+        )}
 
         <div className="relative flex min-h-0 flex-1">
           {/* The café clip belongs to this pane only: the header and category line
               above it stay solid, so no video is ever drawn over the nav. */}
           <BackdropVideo tone="light" variant="dashboard" scope="panel" />
-          <SideNav rail={rail} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+          {!bareSearch && <SideNav rail={rail} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />}
 
           <main className="relative z-10 min-w-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-[1700px] px-3 pb-20 pt-4 lg:px-5 lg:pb-4">
+            <div className={`mx-auto w-full max-w-[1700px] px-3 pt-4 lg:px-5 ${bareSearch ? 'pb-10 lg:pb-6' : 'pb-20 lg:pb-4'}`}>
               <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
               {view === 'home' && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
@@ -305,7 +326,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
                 </div>
               )}
             </div>
-            <Footer />
+            {!bareSearch && <Footer />}
           </main>
         </div>
 

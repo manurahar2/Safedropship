@@ -6,7 +6,7 @@ import { usePremium } from './context'
 
 /** Full App Store: all apps grouped by category, and only installed ones. */
 export default function AppStoreModal({ initialTab = 'all', onClose }: { initialTab?: 'all' | 'installed'; onClose: () => void }) {
-  const { notify, go } = usePremium()
+  const { notify, go, openStoreCenter } = usePremium()
   const { isInstalled, install, uninstall, installed, count } = useInstalled()
   const [tab, setTab] = useState<'all' | 'installed'>(initialTab)
   const [query, setQuery] = useState('')
@@ -162,6 +162,16 @@ export default function AppStoreModal({ initialTab = 'all', onClose }: { initial
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" onClick={onClose}>
       <div className="sd-card flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden" onClick={event => event.stopPropagation()}>
+        <button
+          onClick={() => { onClose(); openStoreCenter('amazon') }}
+          className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-left hover:bg-amber-100"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-extrabold text-white" style={{ background: '#E47911' }}>A</span>
+          <span className="text-[11.5px] font-bold text-slate-900">Amazon seller? Connect in one click</span>
+          <span className="text-[10.5px] text-slate-600">— no PA-API key, no client secret, no password. Amazon signs you in on its own page.</span>
+          <span className="ml-auto text-[10.5px] font-bold text-[#B45309]">Connect Amazon →</span>
+        </button>
+
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div>
             <div className="text-base font-bold text-slate-900">{pending ? `Install ${pending.name}` : 'App Store'}</div>

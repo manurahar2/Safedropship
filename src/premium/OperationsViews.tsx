@@ -15,6 +15,9 @@ import { fetchSupplierUrl, useLiveFeed } from './live'
 import { pushToShopify } from './shopify'
 import { csvSlug, draftsFromCsv, downloadCsv, flatFileRows, parseCsv, FLAT_FILE_LABEL, type FlatFileTarget } from './csv'
 import PricingSettingsPanel from './PricingSettingsPanel'
+import SupplierCatalogue from './SupplierCatalogue'
+import AmazonConnect from './AmazonConnect'
+import type { SupplierId } from './catalog'
 import { useStore } from '../data/useStore'
 import { SUPPLIER_FILTER_KEY, SUPPLIER_SOURCES, supplierCounts, type SupplierSource } from './suppliers'
 
@@ -897,6 +900,11 @@ export function OpenOrdersView() {
 /* Installed app workspace                                             */
 /* ------------------------------------------------------------------ */
 
+/** Premium apps whose catalogue SafeDropship can read live, by app id. */
+const APP_FEEDS: Record<string, SupplierId> = {
+  aliexpress: 'AliExpress',
+}
+
 export function AppWorkspaceView({ appId }: { appId: string }) {
   const { notify, openStoreCenter, go, fmt } = usePremium()
   const app = appById(appId)
@@ -919,6 +927,7 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
   const existing = stores.find(item => item.platformId === app.id)
   const connected = Boolean(existing)
   const official = appUrlFor(app.id)
+  const feed = APP_FEEDS[app.id]
 
   const importProducts = () => {
     const picks = liveFeed.slice(0, 4)
@@ -984,23 +993,39 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[1.05fr_1fr]">
-        <div className="sd-card p-4">
-          <div className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900"><Link2 className="h-4 w-4" /> Store Connection · 2-Step Verification</div>
-          <div className={`mb-2 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[10.5px] font-semibold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600'}`}>
-            <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-            {connected ? `Connected · ${existing?.name ?? app.name}` : 'Disconnected — verify credentials and security code to connect'}
+        {app.id === 'amazon' ? (
+          /* Amazon is one press and Amazon's own login page: no API key, no
+             client secret, no password ever typed into SafeDropship. */
+          <AmazonConnect onDone={() => notify('Amazon seller store connected · push products from Store Products')} />
+        ) : storeApp ? (
+          <div className="sd-card p-4">
+            <div className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900"><Link2 className="h-4 w-4" /> Connect your {app.name} store</div>
+            <div className={`mb-2 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[10.5px] font-semibold ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-600'}`}>
+              <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+              {connected ? `Connected · ${existing?.name ?? app.name}` : 'Not connected yet — one step, no keys'}
+            </div>
+            <button onClick={() => openStoreCenter(app.id)} className="sd-btn sd-btn-primary w-full text-white" style={{ background: 'var(--sd-s)' }}>
+              <ShieldCheck className="h-3.5 w-3.5" /> {connected ? 'Manage Store Connection' : `Connect ${app.name}`}
+            </button>
+            {connected && (
+              <button
+                onClick={() => { disconnect(app.id); notify(`${app.name} disconnected · status back to Disconnected`) }}
+                className="sd-btn mt-1.5 w-full border border-rose-200 bg-rose-50 !text-[10.5px] text-rose-600"
+              ><Trash2 className="h-3.5 w-3.5" /> Disconnect Store</button>
+            )}
+            <p className="mt-2 text-[9.5px] leading-snug text-slate-400">Paste your store address and seller email once — that is the whole form. No API key, no client secret, no security code and no store password is ever asked for or stored.</p>
           </div>
-          <button onClick={() => openStoreCenter(app.id)} className="sd-btn sd-btn-primary w-full text-white" style={{ background: 'var(--sd-s)' }}>
-            <ShieldCheck className="h-3.5 w-3.5" /> {connected ? 'Manage Store Connection' : 'Connect Store (2-Step Verification)'}
-          </button>
-          {connected && (
-            <button
-              onClick={() => { disconnect(app.id); notify(`${app.name} disconnected · status back to Disconnected`) }}
-              className="sd-btn mt-1.5 w-full border border-rose-200 bg-rose-50 !text-[10.5px] text-rose-600"
-            ><Trash2 className="h-3.5 w-3.5" /> Disconnect Store</button>
-          )}
-          <p className="mt-2 text-[9.5px] leading-snug text-slate-400">No store is auto-connected: verify the exact store name, URL, Seller ID, region and API key, then enter the 6-digit security code. Keys are never stored in Firestore.</p>
-        </div>
+        ) : (
+          <div className="sd-card p-4">
+            <div className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900"><ShieldCheck className="h-4 w-4" /> {app.name} is installed</div>
+            <p className="text-[10.5px] leading-relaxed text-slate-600">
+              {app.name} has no products of its own to read. Open its website from the button above and paste a product link below — SafeDropship reads the page and imports it.
+            </p>
+            <a href={official} target="_blank" rel="noopener noreferrer" className="sd-btn sd-btn-primary mt-2 w-full text-white" style={{ background: 'var(--sd-s)' }}>
+              <ExternalLink className="h-3.5 w-3.5" /> Open {app.name} website
+            </a>
+          </div>
+        )}
 
         <div className="space-y-3">
           <div className="sd-card p-4">
@@ -1041,6 +1066,15 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
           </div>
         </div>
       </div>
+
+      {/* The supplier's own catalogue, read live, right on the app page. */}
+      <SupplierCatalogue
+        appId={app.id}
+        appName={app.name}
+        website={official}
+        supplier={feed}
+        notify={notify}
+      />
     </div>
   )
 }

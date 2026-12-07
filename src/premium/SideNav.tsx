@@ -150,10 +150,24 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
             if (group.id === 'cart' || group.id === 'stores') {
               const PlainIcon = group.icon
               return (
-                <button key={group.id} onClick={() => select(group.id)} className={`sd-nav ${view === group.id ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`} title={group.label}>
-                  <PlainIcon className="h-4 w-4 shrink-0" />
-                  {!rail && <span>{group.label}</span>}
-                </button>
+                <div key={group.id} className="space-y-0.5">
+                  <button onClick={() => select(group.id)} className={`sd-nav ${view === group.id ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`} title={group.label}>
+                    <PlainIcon className="h-4 w-4 shrink-0" />
+                    {!rail && <span>{group.label}</span>}
+                  </button>
+                  {/* Amazon was buried in the app list, so it sits one press
+                      away in the sidebar next to the connected stores. */}
+                  {group.id === 'stores' && (
+                    <button
+                      onClick={() => { openStoreCenter('amazon'); onCloseMobile() }}
+                      className={`sd-nav ${rail ? 'justify-center !py-1' : '!py-1'}`}
+                      title="Connect Amazon in one click — no API keys"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5 shrink-0" style={{ color: '#E47911' }} />
+                      {!rail && <span className="truncate text-[11px] text-white/80">Connect Amazon</span>}
+                    </button>
+                  )}
+                </div>
               )
             }
 
