@@ -15,7 +15,7 @@ import { isOwnerAccount } from '../data/adminService'
 
 /**
  * The seller's menu, in the order the workspace uses it: the owner console,
- * the dashboard, then the CJ-style groups — My CJ, My Products, Cart, Orders,
+ * the dashboard, then the CJ-style groups — My SDS, My Products, Cart, Orders,
  * Services, Apps & Integrations and Connected Stores.
  */
 const primaryNav: { id: string; label: string; icon: LucideIcon; match: string[] }[] = [
@@ -30,7 +30,7 @@ const myCjChildren: NavChild[] = [
   { id: 'settings', label: 'Setting', icon: Cog },
   { id: 'wallet', label: 'Wallet', icon: Wallet },
   { id: 'ticket', label: 'Ticket', icon: Ticket },
-  { id: 'prime', label: 'CJ Prime', icon: Crown },
+  { id: 'prime', label: 'SDS Prime', icon: Crown },
   { id: 'shipping-calc', label: 'Shipping Calculation', icon: Calculator },
   { id: 'activity', label: 'Recent Activity', icon: History },
 ]
@@ -67,7 +67,7 @@ const orderChildren: NavChild[] = [
 ]
 
 const groups: { id: string; label: string; icon: LucideIcon; children: NavChild[] }[] = [
-  { id: 'my-cj', label: 'My CJ', icon: Shield, children: myCjChildren },
+  { id: 'my-cj', label: 'My SDS', icon: Shield, children: myCjChildren },
   { id: 'my-products', label: 'My Products', icon: Package, children: myProductsChildren },
   { id: 'cart', label: 'Cart', icon: ShoppingCart, children: [] },
   { id: 'open-orders', label: 'Orders', icon: ShoppingBag, children: orderChildren },
