@@ -20,6 +20,7 @@ const PremiumApp = lazy(() => import('./premium/PremiumApp'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 const ResetPassword = lazy(() => import('./pages/ResetPassword'))
 const SubscribePage = lazy(() => import('./pages/SubscribePage'))
+const AmazonConnectedPage = lazy(() => import('./pages/AmazonConnectedPage'))
 
 /** Shown while a route chunk is still arriving — static, so a weak link is not
  *  asked to animate anything before the page exists. */
@@ -56,6 +57,9 @@ export default function AppRoutes() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/welcome" element={<RequireAuth><Landing /></RequireAuth>} />
         <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
+        {/* Seller Central's return trip lands here: a signed-out session must
+            still see the result, so this page sits outside RequireAuth. */}
+        <Route path="/amazon-connected" element={<AmazonConnectedPage />} />
         <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
         <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
         <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />

@@ -77,6 +77,7 @@ const FAILURES: Record<string, string> = {
   'exchange-failed': 'Amazon rejected the authorization code — try connecting again.',
   'storage-unavailable': 'The server could not store the connection — try again later.',
   'save-failed': 'The connected store could not be saved to your account.',
+  failed: 'The connection stopped before Amazon answered. Nothing was changed — try again.',
 }
 
 /**

@@ -84,49 +84,92 @@ function callbackUrl(req: ApiRequest) {
 }
 
 /**
+ * A self-contained answer for a callback whose origin cannot be verified.
+ *
+ * It used to be plain text, and an unexpected throw answered the seller with a
+ * blank 500 page. This always renders something readable with a way back.
+ */
+function htmlPage(res: ApiResponse, heading: string, detail: string) {
+  const escape = (value: string) => value.replace(/[&<>"']/g, char => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] ?? char
+  ))
+  res.status(400)
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Amazon connection · SafeDropship</title></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F6F8;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#0f172a">
+<main style="max-width:34rem;margin:1rem;padding:1.25rem;background:#fff;border:1px solid #e2e8f0;border-radius:1rem;box-shadow:0 1px 2px rgba(15,23,42,.06)">
+<div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.75rem">
+<span style="display:inline-flex;align-items:center;justify-content:center;width:1.75rem;height:1.75rem;border-radius:.5rem;background:#B91C1C;color:#fff;font-weight:900;font-size:.8rem">S</span>
+<strong style="font-size:.95rem">SafeDropship</strong></div>
+<h1 style="font-size:1.05rem;margin:0 0 .35rem">${escape(heading)}</h1>
+<p style="font-size:.8rem;line-height:1.5;color:#475569;margin:0 0 1rem">${escape(detail)}</p>
+<a href="/dashboard?v=stores" style="display:inline-block;padding:.6rem 1rem;border-radius:.6rem;background:#B91C1C;color:#fff;font-size:.8rem;font-weight:700;text-decoration:none">Back to SafeDropship</a>
+</main></body></html>`)
+}
+
+/**
  * GET /api/amazon/callback?spapi_oauth_code=...&selling_partner_id=...&state=...
  *
  * Amazon redirects here after the seller approves the app. The authorization code
  * is exchanged server-side with this deployment's LWA client id + secret, and the
  * resulting refresh token is written straight to `users/{uid}/connections/amazon`
  * through the Firestore REST API. The customer never sees a token, a key or a form.
+ *
+ * Whatever happens, the seller lands on /amazon-connected with an answer they can
+ * read — never on a blank page.
  */
 async function callback(req: ApiRequest, res: ApiResponse) {
-  const state = verifyState(req.query?.state)
-  if (!state) {
-    res.status(400)
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-    res.end('This Amazon connection link expired. Go back to SafeDropship and press Connect Amazon again.')
-    return
-  }
-
-  const origin = state.origin
-  const failure = queryString(req.query?.error_description) || queryString(req.query?.error)
-  if (failure) {
-    redirect(res, `${origin}/dashboard?amazon=declined`)
-    return
-  }
-
-  const code = queryString(req.query?.spapi_oauth_code) || queryString(req.query?.code)
-  const sellingPartnerId = queryString(req.query?.selling_partner_id)
-  const marketplace = marketplaceOf(state.marketplace)
-  const clientId = lwaClientId()
-  const clientSecret = lwaClientSecret()
-
-  if (!code) {
-    redirect(res, `${origin}/dashboard?amazon=incomplete`)
-    return
-  }
-  if (!clientId || !clientSecret) {
-    redirect(res, `${origin}/dashboard?amazon=unavailable`)
-    return
-  }
-  if (!firestoreAdminConfigured()) {
-    redirect(res, `${origin}/dashboard?amazon=storage-unavailable`)
-    return
-  }
+  let origin = ''
+  let marketplace = 'us'
+  let sellingPartnerId = ''
 
   try {
+    const state = verifyState(req.query?.state)
+    if (!state) {
+      htmlPage(
+        res,
+        'This Amazon link has expired',
+        'The connection request was started more than 15 minutes ago, or it was not started from SafeDropship. Nothing was changed — open your dashboard and press Connect Amazon again.',
+      )
+      return
+    }
+
+    origin = state.origin
+    marketplace = marketplaceOf(state.marketplace)
+    sellingPartnerId = queryString(req.query?.selling_partner_id)
+
+    /** The one place a result is reported: the page that explains it. */
+    const finish = (status: string) => {
+      const query = `amazon=${status}&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`
+      redirect(res, `${origin}/amazon-connected?${query}`)
+    }
+
+    const failure = queryString(req.query?.error_description) || queryString(req.query?.error)
+    if (failure) {
+      finish('declined')
+      return
+    }
+
+    const code = queryString(req.query?.spapi_oauth_code) || queryString(req.query?.code)
+    if (!code) {
+      finish('incomplete')
+      return
+    }
+
+    const clientId = lwaClientId()
+    const clientSecret = lwaClientSecret()
+    if (!clientId || !clientSecret) {
+      finish('unavailable')
+      return
+    }
+    if (!firestoreAdminConfigured()) {
+      finish('storage-unavailable')
+      return
+    }
+
     const response = await fetch('https://api.amazon.com/auth/o2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
@@ -142,7 +185,7 @@ async function callback(req: ApiRequest, res: ApiResponse) {
       | { refresh_token?: string; error_description?: string }
       | null
     if (!response.ok || !payload?.refresh_token) {
-      redirect(res, `${origin}/dashboard?amazon=exchange-failed`)
+      finish('exchange-failed')
       return
     }
 
@@ -162,10 +205,18 @@ async function callback(req: ApiRequest, res: ApiResponse) {
       refreshToken: payload.refresh_token,
     })
 
-    const query = `marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`
-    redirect(res, `${origin}/dashboard?amazon=${saved ? 'connected' : 'save-failed'}&${query}`)
+    finish(saved ? 'connected' : 'save-failed')
   } catch {
-    redirect(res, `${origin}/dashboard?amazon=exchange-failed`)
+    /* A throw here is what used to blank the page: answer with a page instead. */
+    if (origin) {
+      redirect(res, `${origin}/amazon-connected?amazon=failed&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`)
+      return
+    }
+    htmlPage(
+      res,
+      'The Amazon connection could not finish',
+      'Something went wrong while SafeDropship was finishing the connection. Nothing was changed on your Amazon account — open your dashboard and press Connect Amazon again.',
+    )
   }
 }
 

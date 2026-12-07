@@ -115,10 +115,10 @@ export const shopifyReturnedStore = applyShopifyReturn()
  * Seller Central redirects the seller back. The store is already saved in
  * Firestore by the callback; this puts it in the shell without a re-read.
  */
-function applyAmazonReturn(): { message: string; store?: PremiumStore } | null {
+function applyAmazonReturn(): { message: string; status: string; marketplace: string; sellingPartnerId: string; store?: PremiumStore } | null {
   const returned = consumeAmazonReturn()
   if (!returned) return null
-  if (returned.status !== 'connected') return { message: returned.message }
+  if (returned.status !== 'connected') return { ...returned, store: undefined }
 
   const meta = marketplaceById(returned.marketplace)
   const platformId = amazonPlatformId(returned.marketplace)
@@ -136,7 +136,7 @@ function applyAmazonReturn(): { message: string; store?: PremiumStore } | null {
   const current = getStored<PremiumStore[]>(KEYS.stores, [])
   setStored(KEYS.stores, [...current.filter(item => item.platformId !== platformId), entry])
   void syncStore(entry)
-  return { message: returned.message, store: entry }
+  return { ...returned, store: entry }
 }
 
 /** The Amazon store just authorized, read once on load. */
