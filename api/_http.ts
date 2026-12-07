@@ -18,6 +18,9 @@ export type ApiResponse = {
   setHeader: (name: string, value: string) => void
   json: (body: unknown) => void
   end: (body?: string) => void
+  /** Present on the Node runtime; used by the streaming search route. */
+  write?: (chunk: string) => boolean
+  flushHeaders?: () => void
 }
 
 export function send(res: ApiResponse, code: number, body: unknown) {

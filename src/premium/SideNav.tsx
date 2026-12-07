@@ -16,7 +16,7 @@ import { KEYS, setStored, useStored, type ImportedProduct } from './store'
  * The six workspaces a seller moves between all day: search, stage, publish,
  * fulfil and configure. Everything else sits under "More tools" below them.
  */
-const primaryNav: { id: string; label: string; icon: LucideIcon; match: string[] }[] = [
+const primaryNav: { id: string; label: string; icon: LucideIcon; match: string[]; action?: 'appstore' }[] = [
   { id: 'home', label: 'Dashboard', icon: LayoutDashboard, match: ['home'] },
   { id: 'search', label: 'Product Sourcing', icon: Search, match: ['search', 'products', 'brands', 'sourcing'] },
   { id: 'import-list', label: 'My Imports', icon: ClipboardList, match: ['import-list'] },
@@ -28,7 +28,11 @@ const primaryNav: { id: string; label: string; icon: LucideIcon; match: string[]
       'fulfillment-status', 'warehouse-videos', 'undelivered', 'disputes', 'tracking',
     ],
   },
-  { id: 'settings', label: 'Settings', icon: Cog, match: ['settings'] },
+  { id: 'apps', label: 'Apps', icon: Plug, match: [], action: 'appstore' },
+  {
+    id: 'settings', label: 'Account', icon: Cog,
+    match: ['settings', 'wallet', 'ticket', 'prime', 'activity', 'shipping-calc'],
+  },
 ]
 
 export type NavChild = { id: string; label: string; icon?: LucideIcon; children?: NavChild[] }
@@ -104,7 +108,7 @@ const groups: { id: string; label: string; icon: LucideIcon; children: NavChild[
 ]
 
 export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boolean; mobileOpen: boolean; onCloseMobile: () => void }) {
-  const { view, go, openAppStore } = usePremium()
+  const { view, go, openAppStore, user, openAuth } = usePremium()
   const { installed, count } = useInstalled()
   const { orders } = useStore()
   const supplierCounts: Record<string, number> = countBySupplier(orders)
@@ -135,11 +139,25 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
         <nav className="sd-rail-scroll flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
           {primaryNav.map(item => {
             const Icon = item.icon
-            const active = item.match.includes(view)
+            const active = item.id === 'apps'
+              ? view.startsWith('app:')
+              : item.match.includes(view)
+            const badge = item.id === 'import-list'
+              ? imported.length
+              : item.id === 'apps'
+                ? count
+                : 0
             return (
               <button
                 key={item.id}
-                onClick={() => select(item.id)}
+                onClick={() => {
+                  if (item.action === 'appstore') {
+                    openAppStore('all')
+                    onCloseMobile()
+                    return
+                  }
+                  select(item.id)
+                }}
                 className={`sd-nav ${active ? 'sd-nav-active' : ''} ${rail ? 'justify-center' : ''}`}
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
@@ -148,8 +166,8 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
                 {!rail && (
                   <>
                     <span className="flex-1">{item.label}</span>
-                    {item.id === 'import-list' && imported.length > 0 && (
-                      <span className="rounded-full bg-white/20 px-1.5 text-[9px] font-bold">{imported.length}</span>
+                    {badge > 0 && (
+                      <span className="rounded-full bg-white/20 px-1.5 text-[9px] font-bold">{badge}</span>
                     )}
                   </>
                 )}
@@ -179,11 +197,7 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
             if (group.id === 'apps') {
               return (
                 <div key={group.id} className="pt-1">
-                  {!rail && <div className="px-2 pb-1 pt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-white/35">Apps</div>}
-                  <button onClick={() => select('install-app')} className={`sd-nav ${rail ? 'justify-center' : ''}`} title="Install App">
-                    <Plug className="h-4 w-4 shrink-0" />
-                    {!rail && <><span className="flex-1">Install App</span><Plus className="h-3.5 w-3.5" /></>}
-                  </button>
+                  {!rail && <div className="px-2 pb-1 pt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-white/35">Installed apps</div>}
                   <div className={rail ? 'my-1 border-t border-white/10' : 'mt-0.5 space-y-0.5 border-l border-white/10 pl-2 ml-3'}>
                     {installed.map(appId => {
                       const app = appById(appId)
@@ -208,7 +222,11 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
                         </button>
                       )
                     })}
-                    {installed.length === 0 && !rail && <div className="px-2 py-1 text-[10px] leading-snug text-white/40">No platforms yet. Install an app to see it here.</div>}
+                    {installed.length === 0 && !rail && (
+                      <button onClick={() => openAppStore('all')} className="block w-full px-2 py-1 text-left text-[10px] leading-snug text-white/45 hover:text-white/80">
+                        No app installed yet — open the App Store
+                      </button>
+                    )}
                   </div>
                 </div>
               )
@@ -293,22 +311,41 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
             )
           })}
 
-          {!rail && (
-            <div className="mt-2 px-1">
-              <button onClick={() => openAppStore()} className="sd-nav border border-dashed border-white/20 text-white/90 hover:border-white/40">
-                <Plus className="h-4 w-4" /> Install App
-              </button>
-            </div>
-          )}
         </nav>
 
         {!rail && (
           <div className="border-t border-white/10 p-3">
-            <div className="rounded-xl bg-white/10 p-2.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold"><Shield className="h-3.5 w-3.5 text-emerald-300" /> Zero Account Risk</div>
-              <p className="mt-0.5 text-[10px] leading-snug text-white/60">Blind-shipping enforced on every supplier order.</p>
-              <button onClick={() => select('prime')} className="mt-2 w-full rounded-md bg-white/15 py-1.5 text-[10px] font-bold hover:bg-white/25">Explore Prime</button>
-            </div>
+            {user ? (
+              <div className="rounded-xl bg-white/10 p-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-[10px] font-bold ring-1 ring-white/30">
+                    {user.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[11.5px] font-bold">{user.name}</div>
+                    <div className="truncate text-[10px] text-white/55">{user.email}</div>
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  <button onClick={() => select('settings')} className="rounded-md bg-white/15 py-1.5 text-[10px] font-bold hover:bg-white/25">Account</button>
+                  <button
+                    onClick={() => window.dispatchEvent(new Event('safedropship:logout'))}
+                    className="rounded-md bg-white/10 py-1.5 text-[10px] font-bold text-white/80 hover:bg-white/20 hover:text-white"
+                  >
+                    Log out
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-white/10 p-2.5">
+                <div className="text-[10.5px] font-bold">Sign in to sync your account</div>
+                <p className="mt-0.5 text-[10px] leading-snug text-white/55">Imports, stores and orders stay with your login.</p>
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  <button onClick={() => openAuth('login')} className="rounded-md bg-white py-1.5 text-[10px] font-bold text-[color:var(--sd-p)]">Login</button>
+                  <button onClick={() => openAuth('register')} className="rounded-md bg-white/15 py-1.5 text-[10px] font-bold hover:bg-white/25">Register</button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </aside>

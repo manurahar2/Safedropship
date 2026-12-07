@@ -3,7 +3,7 @@ import {
   ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
-import { fetchSupplierUrl, searchLive, trendFromSource, type LiveResult, type LiveSupplierName } from './live'
+import { cachedSearch, fetchSupplierUrl, searchLive, trendFromSource, type LiveResult, type LiveSupplierName } from './live'
 import { isProductUrl, type TrendProduct } from './catalog'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
 import {
@@ -25,13 +25,18 @@ type Sort = 'default' | 'margin' | 'cost' | 'sold'
  * a supplier that cannot be read says why instead of filling the grid.
  */
 export default function SearchView() {
-  const { query, search, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
+  const { query, search, searchBusy, setSearchBusy, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
   const [term, setTerm] = useState(query)
   const [sort, setSort] = useState<Sort>('default')
   const [singleUnit, setSingleUnit] = useState(false)
   const [result, setResult] = useState<LiveResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  /* Paint from a saved answer on the first frame, then refresh underneath. */
+  const [instant, setInstant] = useState(false)
+  const [answered, setAnswered] = useState(0)
+  const [elapsed, setElapsed] = useState(0)
+  const startedAt = useRef(0)
   /* How old a cached reply was, worded when it arrived rather than on render. */
   const [ageLabel, setAgeLabel] = useState('')
   const [visible, setVisible] = useState(60)
@@ -43,18 +48,29 @@ export default function SearchView() {
 
   const supplier = (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all'
 
-  const run = useCallback((keyword: string, only: LiveSupplierName | 'all') => {
+  const run = useCallback((keyword: string, only: LiveSupplierName | 'all', force = false) => {
     const ticket = latest.current + 1
     latest.current = ticket
     /* The request starts on the next tick so the effect never sets state
        synchronously; a stale reply is dropped by its ticket. */
     Promise.resolve()
       .then(() => {
+        const trimmed = keyword.trim()
         setLoading(true)
+        setSearchBusy(true)
         setError('')
+        setAnswered(0)
+        setElapsed(0)
+        startedAt.current = Date.now()
+        /* A saved answer for this keyword paints on the first frame; the fresh
+           read replaces it when it lands, so the grid is never blank. */
+        const saved = force || isProductUrl(trimmed) ? null : cachedSearch(trimmed, { supplier: only })
+        setInstant(Boolean(saved))
+        if (saved) setResult(saved)
+        else setResult(null)
         /* A pasted product URL is read as that exact page, not as a keyword. */
-        if (isProductUrl(keyword)) {
-          return fetchSupplierUrl(keyword).then(source => {
+        if (isProductUrl(trimmed)) {
+          return fetchSupplierUrl(trimmed).then(source => {
             const product = trendFromSource(source)
             return {
               items: [product],
@@ -66,21 +82,53 @@ export default function SearchView() {
             }
           })
         }
-        return searchLive(keyword, { supplier: only })
+        return searchLive(trimmed, {
+          supplier: only,
+          force,
+          /* Each supplier's cards are shown the moment its page lands. */
+          onPartial: items => {
+            if (latest.current !== ticket) return
+            setAnswered(current => current + 1)
+            setResult(current => {
+              const base = current?.items ?? []
+              const ids = new Set(base.map(item => item.id))
+              return {
+                items: [...base, ...items.filter(item => !ids.has(item.id))],
+                statuses: current?.statuses ?? [],
+                fetchedAt: Date.now(),
+                source: 'server',
+                pagesRead: (current?.pagesRead ?? 0) + 1,
+              }
+            })
+          },
+        })
       })
       .then(next => {
         if (latest.current !== ticket) return
         setResult(next)
+        setInstant(false)
         const minutes = Math.max(0, Math.round((Date.now() - next.fetchedAt) / 60000))
         setAgeLabel(next.cached ? (minutes < 1 ? 'just now' : `${minutes} min ago`) : '')
       })
       .catch(caught => {
         if (latest.current !== ticket) return
         setResult(null)
+        setInstant(false)
         setError(caught instanceof Error ? caught.message : 'The supplier storefronts did not answer')
       })
-      .finally(() => { if (latest.current === ticket) setLoading(false) })
-  }, [])
+      .finally(() => {
+        if (latest.current !== ticket) return
+        setLoading(false)
+        setSearchBusy(false)
+      })
+  }, [setSearchBusy])
+
+  /* A ticking counter while suppliers are being read, so the wait is visible. */
+  useEffect(() => {
+    if (!loading) return
+    const timer = window.setInterval(() => setElapsed(Date.now() - startedAt.current), 100)
+    return () => window.clearInterval(timer)
+  }, [loading])
 
   /* Keep the box in step with a search submitted elsewhere, without an effect. */
   const [lastQuery, setLastQuery] = useState(query)
@@ -218,8 +266,15 @@ export default function SearchView() {
               </button>
             )}
           </div>
-          <button type="submit" className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>
-            <Search className="h-3.5 w-3.5" /> Search
+          <button
+            type="submit"
+            className="sd-btn sd-search-btn !py-2.5"
+            data-busy={searchBusy ? 'true' : 'false'}
+            aria-busy={searchBusy}
+            title={searchBusy ? 'Reading the supplier pages' : 'Search every source'}
+          >
+            {searchBusy ? <Loader2 className="sd-search-spin h-3.5 w-3.5" /> : <Search className="h-3.5 w-3.5" />}
+            {searchBusy ? 'Searching…' : 'Search'}
           </button>
         </div>
         <SupplierChips tone="light" />
@@ -234,8 +289,15 @@ export default function SearchView() {
               : 'Trending products from the live supplier feeds'}
           </span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-            {loading ? 'reading…' : `${items.length} products`}
+            {loading
+              ? `${items.length} products · ${answered}/12 sources · ${(elapsed / 1000).toFixed(1)}s`
+              : `${items.length} products`}
           </span>
+          {loading && instant && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">
+              saved results · refreshing live
+            </span>
+          )}
           {supplier !== 'all' && (
             <button
               type="button"
@@ -247,7 +309,7 @@ export default function SearchView() {
           )}
           <button
             type="button"
-            onClick={() => { setVisible(60); run(query.trim(), supplier) }}
+            onClick={() => { setVisible(60); run(query.trim(), supplier, true) }}
             className="sd-btn sd-btn-ghost ml-auto !py-1 !text-[11px]"
           >
             Refresh results
@@ -278,7 +340,7 @@ export default function SearchView() {
         )}
       </div>
 
-      {!loading && items.length > 0 && (
+      {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
           <label htmlFor="search-sort" className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sort</label>
           <select
@@ -307,7 +369,7 @@ export default function SearchView() {
         </div>
       )}
 
-      {loading && (
+      {loading && items.length === 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
           {Array.from({ length: 15 }, (_, index) => (
             <div key={index} className="sd-card animate-pulse overflow-hidden">
@@ -322,7 +384,7 @@ export default function SearchView() {
         </div>
       )}
 
-      {!loading && (
+      {items.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
           {shown.map(({ product, priced, landed }) => (
             <ResultCard

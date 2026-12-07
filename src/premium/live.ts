@@ -113,6 +113,40 @@ function saveCache(key: string, items: TrendProduct[], source: LiveSource, pages
   window.localStorage.setItem(CACHE_KEY, JSON.stringify(trimmed))
 }
 
+/**
+ * A saved answer for a keyword, even when it is older than the TTL. The page
+ * paints it on the first frame of a search and refreshes underneath, which is
+ * what makes a repeat search appear instantly instead of blanking the grid.
+ */
+export function cachedSearch(term: string, options: SearchOptions = {}): LiveResult | null {
+  const keyword = term.trim()
+  const trending = options.trending ?? !keyword
+  const supplier = options.supplier ?? 'all'
+  const entry = cache()[`live${CACHE_VERSION}:${supplier}:${trending ? 'trending' : keyword.toLowerCase()}`]
+  if (!entry || entry.items.length === 0) return null
+  return resultFromEntry(entry, supplier)
+}
+
+/** Turns one saved snapshot into the same result shape a live read returns. */
+function resultFromEntry(entry: CacheEntry, supplier: SupplierId | 'all'): LiveResult {
+  return {
+    items: entry.items,
+    fetchedAt: entry.at,
+    source: entry.source ?? 'browser',
+    pagesRead: entry.pages ?? 0,
+    cached: true,
+    statuses: LIVE_SUPPLIERS.filter(id => supplier === 'all' || id === supplier).map(id => {
+      const count = entry.items.filter(item => item.supplier === id).length
+      return {
+        supplier: id,
+        count,
+        ok: count > 0,
+        message: count > 0 ? 'cached live products' : 'not read in that search',
+      }
+    }),
+  }
+}
+
 /** Debounce-friendly cache read: a hit means no network request at all. */
 function cached(key: string, ttl: number): CacheEntry | null {
   const entry = cache()[key]
@@ -327,6 +361,12 @@ type SearchOptions = {
   trending?: boolean
   /** Ignore the saved snapshot and read the storefronts again. */
   force?: boolean
+  /**
+   * Called with each supplier's rows the moment they land, so the page paints
+   * products while the slow suppliers are still being read. When set, the proxy
+   * is asked for its streaming reply; without it the call waits for one payload.
+   */
+  onPartial?: (items: TrendProduct[], supplier: SupplierId | 'all') => void
 }
 
 
@@ -386,6 +426,116 @@ async function readThroughProxy(
   }
 }
 
+/** One line of the streaming reply: a supplier's rows, then the final payload. */
+type ServerEvent =
+  | { type: 'rows'; supplier?: SupplierId; rows?: Row[] }
+  | { type: 'done'; ok?: boolean; items?: Row[]; statuses?: LiveStatus[]; pagesRead?: number; cachedAt?: number }
+  | { type: 'error'; error?: string }
+
+/**
+ * Streams the proxy's reply: each supplier's rows are handed to `onPartial` as
+ * soon as its page lands, and the final payload arrives on the `done` line. A
+ * cache hit comes back in the same shape in one line, so a repeat search never
+ * shows an empty grid.
+ */
+async function readThroughProxyStream(
+  keyword: string,
+  supplier: SupplierId | 'all',
+  trending: boolean,
+  onPartial: (items: TrendProduct[], supplier: SupplierId | 'all') => void,
+  signal?: AbortSignal,
+): Promise<{ result: LiveResult | null; note: string }> {
+  let note = ''
+  try {
+    const response = await apiFetch('/api/live-search', {
+      method: 'POST',
+      body: JSON.stringify({ q: keyword, supplier, trending, stream: true }),
+      signal,
+    })
+    if (!response.ok || !response.body) {
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null
+      return {
+        result: null,
+        note: payload?.error
+          ?? (response.status === 401 ? 'sign in to use the server proxy' : `no reply from /api/live-search (${response.status})`),
+      }
+    }
+
+    const contentType = response.headers.get('content-type') ?? ''
+    /* An older deployment answers the stream request with one plain payload. */
+    if (!contentType.includes('ndjson')) {
+      const payload = (await response.json().catch(() => null)) as ProxyPayload | null
+      if (!payload || payload.ok === false || !payload.items?.length) {
+        return { result: null, note: payload?.error ?? 'the supplier pages returned no products' }
+      }
+      const items = payload.items.map(row => toTrendProduct(row as Row))
+      onPartial(items, supplier)
+      return {
+        result: {
+          items,
+          statuses: payload.statuses ?? [],
+          fetchedAt: payload.cachedAt || Date.now(),
+          source: 'server',
+          pagesRead: payload.pagesRead ?? 0,
+          ...(payload.cachedAt ? { cached: true } : {}),
+        },
+        note: '',
+      }
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let final: LiveResult | null = null
+    const seen = new Set<string>()
+
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        let event: ServerEvent
+        try {
+          event = JSON.parse(trimmed) as ServerEvent
+        } catch {
+          continue
+        }
+        if (event.type === 'rows' && event.rows?.length) {
+          const fresh: TrendProduct[] = []
+          for (const row of event.rows) {
+            const product = toTrendProduct(row)
+            if (seen.has(product.id)) continue
+            seen.add(product.id)
+            fresh.push(product)
+          }
+          if (fresh.length > 0) onPartial(fresh, event.supplier ?? supplier)
+        } else if (event.type === 'done' && event.items) {
+          const items = event.items.map(row => toTrendProduct(row))
+          final = {
+            items,
+            statuses: event.statuses ?? [],
+            fetchedAt: event.cachedAt || Date.now(),
+            source: 'server',
+            pagesRead: event.pagesRead ?? 0,
+            ...(event.cachedAt ? { cached: true } : {}),
+          }
+        } else if (event.type === 'error') {
+          note = event.error ?? 'the supplier pages did not answer'
+        }
+      }
+    }
+
+    return { result: final, note: note || (final ? '' : 'the search stream ended without a result') }
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return { result: null, note: error instanceof Error ? error.message : 'the search proxy did not answer' }
+  }
+}
+
 /**
  * Runs the keyword against the live suppliers. The proxy reads first; only when
  * it is unavailable does this browser read the storefronts, and then the result
@@ -402,25 +552,12 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const entry = options.force ? null : cached(cacheKey, ttl)
   if (entry) {
     saveIndex(entry.items)
-    return {
-      items: entry.items,
-      fetchedAt: entry.at,
-      source: entry.source ?? 'browser',
-      pagesRead: entry.pages ?? 0,
-      cached: true,
-      statuses: LIVE_SUPPLIERS.filter(id => supplier === 'all' || id === supplier).map(id => {
-        const count = entry.items.filter(item => item.supplier === id).length
-        return {
-          supplier: id,
-          count,
-          ok: count > 0,
-          message: count > 0 ? 'cached live products' : 'not read in that search',
-        }
-      }),
-    }
+    return resultFromEntry(entry, supplier)
   }
 
-  const proxy = await readThroughProxy(keyword, supplier, trending, options.signal)
+  const proxy = options.onPartial
+    ? await readThroughProxyStream(keyword, supplier, trending, options.onPartial, options.signal)
+    : await readThroughProxy(keyword, supplier, trending, options.signal)
   if (proxy.result) {
     saveCache(cacheKey, proxy.result.items, 'server', proxy.result.pagesRead)
     saveIndex(proxy.result.items)

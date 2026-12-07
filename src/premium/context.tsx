@@ -49,6 +49,9 @@ export type PremiumContextValue = {
   /** Supplier source chosen in the top bar or on the sourcing page. */
   supplierFilter: SupplierId | 'all'
   setSupplierFilter: (supplier: SupplierId | 'all') => void
+  /** Raised while the sourcing page is reading suppliers, so every search button shows its busy state. */
+  searchBusy: boolean
+  setSearchBusy: (busy: boolean) => void
   searchTick: number
   openProduct: (product: TrendProduct) => void
   openAppStore: (tab?: 'all' | 'installed') => void

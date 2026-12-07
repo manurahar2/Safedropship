@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Bell, Camera, Check, ChevronDown, Copy, Globe2, HelpCircle, History, LayoutDashboard,
-  Lock, LogOut, Menu, PanelLeftClose, Palette, Search, Sparkles,
+  Loader2, Lock, LogOut, Menu, PanelLeftClose, Palette, Search, Sparkles,
   Truck, Unlock, Wallet, X, type LucideIcon,
 } from 'lucide-react'
 import BrandMark from './BrandMark'
@@ -45,7 +45,7 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
   const [visualOpen, setVisualOpen] = useState(false)
   const [menu, setMenu] = useState<'notifications' | 'help' | 'locale' | 'profile' | null>(null)
 
-  const { search } = usePremium()
+  const { search, searchBusy } = usePremium()
 
   /** Enter, the Search button and AI Finder all submit the same global search. */
   const runSearch = (value = term) => { setTerm(value); search(value) }
@@ -105,8 +105,17 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
               className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-[14px] text-slate-800 outline-none placeholder:text-slate-400"
               aria-label="Search products by keyword or product URL"
             />
-            <button type="submit" className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold text-white sm:px-4" style={{ background: 'var(--sd-s)' }} title="Search">
-              <Search className="h-4 w-4" /> <span className="hidden sm:inline">Search</span>
+            <button
+              type="submit"
+              className="sd-search-btn flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold sm:px-4"
+              data-busy={searchBusy ? 'true' : 'false'}
+              aria-busy={searchBusy}
+              title={searchBusy ? 'Reading the supplier pages' : 'Search'}
+            >
+              {searchBusy
+                ? <Loader2 className="sd-search-spin h-4 w-4" />
+                : <Search className="h-4 w-4" />}
+              <span className="hidden sm:inline">{searchBusy ? 'Searching…' : 'Search'}</span>
             </button>
             <button
               type="button"
@@ -168,6 +177,9 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
           <div className="min-w-0 flex-1"><SupplierChips /></div>
           <div className="hidden w-[260px] shrink-0 2xl:block"><TrustTicker /></div>
         </div>
+        {searchBusy && (
+          <div className="sd-progress-bar mb-1.5" role="progressbar" aria-label="Reading supplier pages"><span /></div>
+        )}
       </div>
 
       {menu === 'notifications' && <NotificationsMenu onClose={() => setMenu(null)} />}

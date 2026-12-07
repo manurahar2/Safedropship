@@ -153,6 +153,79 @@ body {
 .sd-btn-light { background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); color: #fff; }
 .sd-btn-light:hover { background: rgba(255, 255, 255, .24); }
 
+/* ------------------------------------------------------------------
+   Cursor contract: anything that does something shows the hand, text
+   fields keep the caret, and static surfaces keep the default arrow.
+   ------------------------------------------------------------------ */
+/* Static surfaces keep the arrow: only the selectors below change the cursor. */
+.sd-shell a,
+.sd-shell button,
+.sd-shell [role="button"],
+.sd-shell [role="link"],
+.sd-shell [role="tab"],
+.sd-shell [role="menuitem"],
+.sd-shell [aria-pressed],
+.sd-shell summary,
+.sd-shell select,
+.sd-shell label,
+.sd-shell input[type="checkbox"],
+.sd-shell input[type="radio"],
+.sd-shell input[type="file"],
+.sd-shell input[type="range"] {
+  cursor: pointer;
+}
+.sd-shell button:disabled,
+.sd-shell [aria-disabled="true"],
+.sd-shell select:disabled {
+  cursor: not-allowed;
+}
+.sd-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+.sd-shell textarea {
+  cursor: text;
+}
+
+/* ------------------------------------------------------------------
+   The search button is always red. It never changes colour on hover or
+   focus; a press sinks it 1px and shows a spinner so the click is felt.
+   ------------------------------------------------------------------ */
+.sd-search-btn {
+  background: #DC2626 !important;
+  color: #fff !important;
+  border-color: #DC2626 !important;
+  box-shadow: 0 6px 16px rgba(220, 38, 38, .32);
+  transition: transform .09s ease, box-shadow .12s ease !important;
+}
+.sd-search-btn:hover,
+.sd-search-btn:focus,
+.sd-search-btn:focus-visible,
+.sd-search-btn[data-busy="true"] {
+  background: #DC2626 !important;
+  border-color: #DC2626 !important;
+  filter: none !important;
+  color: #fff !important;
+}
+.sd-search-btn:active,
+.sd-search-btn[data-pressed="true"] {
+  transform: translateY(2px) scale(.975);
+  box-shadow: 0 2px 6px rgba(220, 38, 38, .38);
+}
+.sd-search-btn:disabled { opacity: 1; cursor: progress; }
+
+@keyframes sd-search-spin { to { transform: rotate(360deg); } }
+.sd-search-spin { animation: sd-search-spin .8s linear infinite; }
+
+/* A thin progress line under the header while a search is reading suppliers. */
+@keyframes sd-progress-slide {
+  0% { transform: translateX(-60%); }
+  100% { transform: translateX(340%); }
+}
+.sd-progress-bar { overflow: hidden; position: relative; height: 2px; background: rgba(255, 255, 255, .16); border-radius: 999px; }
+.sd-progress-bar > span {
+  position: absolute; inset-block: 0; width: 30%; border-radius: 999px;
+  background: #fff; animation: sd-progress-slide 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .sd-progress-bar > span { animation: none; width: 100%; } }
+
 .sd-input {
   width: 100%; background: var(--sd-card); border: 1px solid var(--sd-line);
   border-radius: 9px; padding: .6rem .75rem; font-size: .82rem; color: var(--sd-ink); outline: none;

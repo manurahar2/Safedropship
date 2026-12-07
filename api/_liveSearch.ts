@@ -307,7 +307,9 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
       if (Date.now() > deadline) return { supplier: job.supplier, rows: [], error: 'the search ran out of time' }
       if (gap) await new Promise(resolve => setTimeout(resolve, gap))
       try {
-        const text = await readPage(address, job.direct, 14000)
+        /* A site read directly either answers quickly or not at all; the reader
+           is allowed a little longer because it renders the page first. */
+        const text = await readPage(address, job.direct, job.direct ? 8000 : 12000)
         const rows = parseSupplierPage(job.supplier, text)
         if (rows.length > 0) return { supplier: job.supplier, rows, error: '' }
         /* Only a busy reader is worth another read: an empty answer will be the
@@ -370,8 +372,17 @@ async function hydrateIndexRows(rows: LiveRow[], deadline: number, scoped?: Live
   return filled.size === 0 ? rows : rows.map(row => filled.get(row.url) ?? row)
 }
 
-/** Runs jobs with a small fixed pool so one supplier never starves the others. */
-async function runPool(jobs: Job[], deadline: number, size = 6): Promise<Outcome[]> {
+/**
+ * Runs jobs with a small fixed pool so one supplier never starves the others.
+ * `onOutcome` fires the moment a supplier answers, which is what lets the
+ * streaming route paint the first cards while the rest are still being read.
+ */
+async function runPool(
+  jobs: Job[],
+  deadline: number,
+  size = 6,
+  onOutcome?: (outcome: Outcome) => void,
+): Promise<Outcome[]> {
   const outcomes: Outcome[] = new Array(jobs.length)
   let cursor = 0
   const workers = Array.from({ length: Math.min(size, jobs.length) }, async () => {
@@ -379,7 +390,9 @@ async function runPool(jobs: Job[], deadline: number, size = 6): Promise<Outcome
       const index = cursor
       cursor += 1
       if (index >= jobs.length) return
-      outcomes[index] = await runPageJob(jobs[index], deadline)
+      const outcome = await runPageJob(jobs[index], deadline)
+      outcomes[index] = outcome
+      if (outcome.rows.length > 0) onOutcome?.(outcome)
     }
   })
   await Promise.all(workers)
@@ -424,6 +437,56 @@ export async function runLiveSearch(options: LiveSearchOptions): Promise<LiveSea
 
 const inFlight = new Map<string, Promise<LiveSearchPayload>>()
 
+/** One event of the streaming reply: a supplier's rows as they land, then the final payload. */
+export type LiveSearchEvent =
+  | { type: 'rows'; supplier: LiveSupplierName; rows: LiveRow[]; collections?: boolean }
+  | { type: 'done'; payload: LiveSearchPayload }
+  | { type: 'error'; error: string }
+
+/**
+ * Same search as `runLiveSearch`, but every supplier that answers is handed back
+ * immediately so the page can paint while the slow pages are still being read.
+ * A cached keyword answers with no reads at all, which is what makes a repeat
+ * search feel instant.
+ */
+export async function runLiveSearchStream(
+  options: LiveSearchOptions,
+  emit: (event: LiveSearchEvent) => void,
+): Promise<LiveSearchPayload> {
+  const key = cacheKeyFor(options)
+  const ttl = (options.trending ?? !options.q.trim()) ? TTL_TRENDING : TTL_SEARCH
+
+  const cached = await readCached(key, ttl)
+  if (cached) {
+    return {
+      items: cached.items,
+      statuses: cached.statuses,
+      pagesRead: cached.pagesRead,
+      source: 'server',
+      cachedAt: cached.savedAt,
+    }
+  }
+
+  const payload = await readSuppliers(options, outcome => {
+    emit({
+      type: 'rows',
+      supplier: outcome.supplier,
+      rows: outcome.rows,
+      ...(outcome.collections ? { collections: true } : {}),
+    })
+  })
+
+  if (payload.items.length > 0) {
+    await writeCached(key, {
+      items: payload.items,
+      statuses: payload.statuses,
+      pagesRead: payload.pagesRead,
+      savedAt: Date.now(),
+    })
+  }
+  return payload
+}
+
 /**
  * The last resort for a keyword every supplier route refused: one unrestricted
  * index query, keeping only rows that land on one of the twelve suppliers. It is
@@ -457,11 +520,14 @@ async function rescueRows(term: string): Promise<LiveRow[]> {
   }
 }
 
-async function readSuppliers(options: LiveSearchOptions): Promise<LiveSearchPayload> {
+async function readSuppliers(
+  options: LiveSearchOptions,
+  onOutcome?: (outcome: Outcome) => void,
+): Promise<LiveSearchPayload> {
   const plan = planFor(options)
   const started = Date.now()
   const deadline = started + 40_000
-  const outcomes = await runPool(plan, deadline)
+  const outcomes = await runPool(plan, deadline, 6, onOutcome)
   let items = dedupeRows(outcomes.flatMap(outcome => outcome.rows))
 
   const term = (options.trending ?? !options.q.trim()) ? TRENDING_TERMS[0] : options.q.trim()
@@ -475,10 +541,19 @@ async function readSuppliers(options: LiveSearchOptions): Promise<LiveSearchPayl
   const extra = await runIndexWave(term, wanted, items, deadline)
   if (extra.some(outcome => outcome.rows.length > 0)) {
     items = dedupeRows([...items, ...extra.flatMap(outcome => outcome.rows)])
+    extra.filter(outcome => outcome.rows.length > 0).forEach(outcome => onOutcome?.(outcome))
   }
 
   if (items.length === 0 && options.q.trim()) {
     items = dedupeRows(await rescueRows(options.q))
+    /* Group the rescue rows per supplier so each one can be painted at once. */
+    const bySupplier = new Map<LiveSupplierName, LiveRow[]>()
+    for (const row of items) {
+      const list = bySupplier.get(row.supplier as LiveSupplierName) ?? []
+      list.push(row)
+      bySupplier.set(row.supplier as LiveSupplierName, list)
+    }
+    bySupplier.forEach((rows, supplier) => onOutcome?.({ supplier, rows, error: '' }))
   }
   /* The index knows where each product lives but not what it costs; the product
      pages that still render fill that in before the reply is cached. */

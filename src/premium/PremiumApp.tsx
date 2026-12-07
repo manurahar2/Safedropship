@@ -46,6 +46,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [searchTick, setSearchTick] = useState(0)
+  const [searchBusy, setSearchBusy] = useState(false)
   const [collection, setCollection] = useState<CollectionId | 'all'>('all')
   const [supplierFilter, setSupplierFilter] = useState<SupplierId | 'all'>('all')
   const [currency, setCurrency] = useStored<CurrencyCode>(KEYS.currency, 'USD')
@@ -196,7 +197,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   return (
     <PremiumContext.Provider value={{
       notify, currency, setCurrency, language, setLanguage, fmt, view, go, collection, setCollection,
-      query, setQuery, search, searchTick, supplierFilter, setSupplierFilter,
+      query, setQuery, search, searchBusy, setSearchBusy, searchTick, supplierFilter, setSupplierFilter,
       openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
