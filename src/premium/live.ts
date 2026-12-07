@@ -367,6 +367,11 @@ type SearchOptions = {
    * is asked for its streaming reply; without it the call waits for one payload.
    */
   onPartial?: (items: TrendProduct[], supplier: SupplierId | 'all') => void
+  /**
+   * Ask only the deployment's proxy. The typing prefetch uses it so a keyword
+   * nobody has searched yet never spends this browser's reader allowance.
+   */
+  proxyOnly?: boolean
 }
 
 
@@ -564,6 +569,11 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     return proxy.result
   }
 
+  /* A prefetch gives up quietly: the seller has not run this search yet. */
+  if (options.proxyOnly) {
+    return { items: [], statuses: [], fetchedAt: Date.now(), source: 'browser', pagesRead: 0, proxyNote: proxy.note }
+  }
+
   /*
    * Browser fallback: the proxy is unavailable, so this browser reads the keyword
    * itself. Sites that publish their results as plain pages are read directly;
@@ -576,6 +586,19 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
 
   type Reading = { supplier: LiveSupplierName; rows: Row[]; collections?: boolean; error: string }
   const readings: Reading[] = []
+
+  /* Every page that lands is painted at once, so the first cards appear a second
+     or two after the click instead of after the slowest supplier answers. */
+  const emitted = new Set<string>()
+  const emitFresh = () => {
+    if (!options.onPartial) return
+    const fresh = dedupeRows(readings.flatMap(reading => reading.rows))
+      .map(toTrendProduct)
+      .filter(item => !emitted.has(item.id))
+    if (fresh.length === 0) return
+    fresh.forEach(item => emitted.add(item.id))
+    options.onPartial(fresh, supplier)
+  }
 
   const pageTasks: (() => Promise<void>)[] = []
   for (const id of wanted) {
@@ -616,6 +639,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
       if (options.signal?.aborted) return
       if (index > 0) await new Promise(resolve => window.setTimeout(resolve, 250))
       await tasks[index]()
+      emitFresh()
     }
   }))
 
@@ -680,6 +704,81 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   })
 
   return { items, statuses, fetchedAt: Date.now(), source: 'browser', pagesRead, proxyNote: proxy.note }
+}
+
+/* ---------------------------------------------------------------- prefetch */
+
+/**
+ * A search the page starts while the seller is still typing, so the click that
+ * follows lands on rows that are already arriving instead of a blank grid. Only
+ * the server proxy is asked, and only one prefetch runs at a time: the newest
+ * keyword replaces the previous one.
+ */
+type PrefetchJob = {
+  partials: TrendProduct[][]
+  listeners: Set<(items: TrendProduct[]) => void>
+  result: Promise<LiveResult | null>
+}
+
+export type PrefetchHandle = {
+  /** Rows the prefetch has already received, oldest first. */
+  partials: TrendProduct[][]
+  /** Rows that arrive from now on. Returns an unsubscribe. */
+  listen: (listener: (items: TrendProduct[]) => void) => () => void
+  result: Promise<LiveResult | null>
+}
+
+const prefetches = new Map<string, PrefetchJob>()
+let prefetchAbort: AbortController | null = null
+
+const searchKey = (term: string, supplier: SupplierId | 'all') =>
+  `live${CACHE_VERSION}:${supplier}:${term.trim().toLowerCase()}`
+
+/** Starts reading a keyword in the background; a no-op when it is already saved. */
+export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all'): void {
+  const keyword = term.trim()
+  if (keyword.length < 3) return
+  const key = searchKey(keyword, supplier)
+  if (prefetches.has(key) || cached(key, TTL_SEARCH)) return
+
+  prefetchAbort?.abort()
+  const controller = new AbortController()
+  prefetchAbort = controller
+
+  const job: PrefetchJob = { partials: [], listeners: new Set(), result: Promise.resolve(null) }
+  prefetches.set(key, job)
+  job.result = searchLive(keyword, {
+    supplier,
+    proxyOnly: true,
+    signal: controller.signal,
+    onPartial: items => {
+      job.partials.push(items)
+      job.listeners.forEach(listener => listener(items))
+    },
+  })
+    .catch(() => null)
+    .finally(() => {
+      job.listeners.clear()
+      prefetches.delete(key)
+    })
+}
+
+/**
+ * Hands the running prefetch for a keyword to the page, so pressing Search
+ * follows the read that is already in flight instead of asking the suppliers a
+ * second time. Replaying its rows makes the click paint immediately.
+ */
+export function claimPrefetch(term: string, supplier: SupplierId | 'all' = 'all'): PrefetchHandle | null {
+  const job = prefetches.get(searchKey(term, supplier))
+  if (!job) return null
+  return {
+    partials: job.partials.slice(),
+    listen: listener => {
+      job.listeners.add(listener)
+      return () => { job.listeners.delete(listener) }
+    },
+    result: job.result,
+  }
 }
 
 /* ---------------------------------------------------------- URL importing */

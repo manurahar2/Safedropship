@@ -3,7 +3,10 @@ import {
   ArrowUpRight, CheckCircle2, ExternalLink, Loader2, Package, Plus, Search, Star, Store, X,
 } from 'lucide-react'
 import { usePremium } from './context'
-import { cachedSearch, fetchSupplierUrl, searchLive, trendFromSource, type LiveResult, type LiveSupplierName } from './live'
+import {
+  cachedSearch, claimPrefetch, fetchSupplierUrl, prefetchSearch, searchLive, trendFromSource,
+  type LiveResult, type LiveSupplierName,
+} from './live'
 import { isProductUrl, type TrendProduct } from './catalog'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
 import {
@@ -25,7 +28,7 @@ type Sort = 'default' | 'margin' | 'cost' | 'sold'
  * a supplier that cannot be read says why instead of filling the grid.
  */
 export default function SearchView() {
-  const { query, search, searchBusy, setSearchBusy, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
+  const { query, search, searchBusy, setSearchBusy, searchTick, notify, fmt, supplierFilter, setSupplierFilter, openStoreCenter, openProduct } = usePremium()
   const [term, setTerm] = useState(query)
   const [sort, setSort] = useState<Sort>('default')
   const [singleUnit, setSingleUnit] = useState(false)
@@ -47,6 +50,23 @@ export default function SearchView() {
   const latest = useRef(0)
 
   const supplier = (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all'
+
+  /* Each supplier's cards land in the grid the moment its page is read. */
+  const absorb = useCallback((items: TrendProduct[]) => {
+    setResult(current => {
+      const base = current?.items ?? []
+      const ids = new Set(base.map(item => item.id))
+      const fresh = items.filter(item => !ids.has(item.id))
+      if (fresh.length === 0) return current
+      return {
+        items: [...base, ...fresh],
+        statuses: current?.statuses ?? [],
+        fetchedAt: Date.now(),
+        source: current?.source ?? 'server',
+        pagesRead: (current?.pagesRead ?? 0) + 1,
+      }
+    })
+  }, [])
 
   const run = useCallback((keyword: string, only: LiveSupplierName | 'all', force = false) => {
     const ticket = latest.current + 1
@@ -82,26 +102,30 @@ export default function SearchView() {
             }
           })
         }
-        return searchLive(trimmed, {
-          supplier: only,
-          force,
-          /* Each supplier's cards are shown the moment its page lands. */
-          onPartial: items => {
-            if (latest.current !== ticket) return
-            setAnswered(current => current + 1)
-            setResult(current => {
-              const base = current?.items ?? []
-              const ids = new Set(base.map(item => item.id))
-              return {
-                items: [...base, ...items.filter(item => !ids.has(item.id))],
-                statuses: current?.statuses ?? [],
-                fetchedAt: Date.now(),
-                source: 'server',
-                pagesRead: (current?.pagesRead ?? 0) + 1,
-              }
+
+        const onPartial = (items: TrendProduct[]) => {
+          if (latest.current !== ticket) return
+          setAnswered(current => current + 1)
+          absorb(items)
+        }
+
+        /* A prefetch started while the seller was typing has already asked the
+           suppliers, so pressing Search follows it: what it has paints at once,
+           the rest keeps arriving, and nothing is read twice. */
+        const warm = force ? null : claimPrefetch(trimmed, only)
+        if (warm) {
+          warm.partials.forEach(onPartial)
+          const stop = warm.listen(onPartial)
+          return warm.result
+            .then(result => {
+              stop()
+              if (result && result.items.length > 0) return result
+              return searchLive(trimmed, { supplier: only, force, onPartial })
             })
-          },
-        })
+            .catch(() => searchLive(trimmed, { supplier: only, force, onPartial }))
+        }
+
+        return searchLive(trimmed, { supplier: only, force, onPartial })
       })
       .then(next => {
         if (latest.current !== ticket) return
@@ -121,7 +145,7 @@ export default function SearchView() {
         setLoading(false)
         setSearchBusy(false)
       })
-  }, [setSearchBusy])
+  }, [absorb, setSearchBusy])
 
   /* A ticking counter while suppliers are being read, so the wait is visible. */
   useEffect(() => {
@@ -138,9 +162,20 @@ export default function SearchView() {
     setVisible(60)
   }
 
+  /* Every press of Search reads again — the same keyword included — and a saved
+     answer paints on the first frame of that read. */
   useEffect(() => {
     run(query.trim(), supplier)
-  }, [query, supplier, run])
+  }, [query, supplier, searchTick, run])
+
+  /* Warm the read while the seller is still typing, so the click lands on rows
+     that are already arriving instead of an empty grid. */
+  useEffect(() => {
+    const trimmed = term.trim()
+    if (trimmed.length < 3 || trimmed === query.trim() || isProductUrl(trimmed)) return
+    const timer = window.setTimeout(() => prefetchSearch(trimmed, supplier), 300)
+    return () => window.clearTimeout(timer)
+  }, [term, query, supplier])
 
   const items = result?.items ?? []
   const statuses = result?.statuses ?? []

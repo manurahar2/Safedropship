@@ -9,7 +9,7 @@ import TrustTicker from './TrustTicker'
 import { usePremium, CURRENCIES, LANGUAGES, type CurrencyCode, type Language } from './context'
 import { PALETTES } from './theme'
 import { isProductUrl, type TrendProduct } from './catalog'
-import { useLiveFeed } from './live'
+import { prefetchSearch, useLiveFeed } from './live'
 import SupplierChips from './SupplierChips'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored, type ImportedProduct } from './store'
@@ -45,7 +45,15 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
   const [visualOpen, setVisualOpen] = useState(false)
   const [menu, setMenu] = useState<'notifications' | 'help' | 'locale' | 'profile' | null>(null)
 
-  const { search, searchBusy } = usePremium()
+  const { search, searchBusy, supplierFilter } = usePremium()
+
+  /* Warm the read while the seller is typing, so pressing Search paints at once. */
+  useEffect(() => {
+    const trimmed = term.trim()
+    if (trimmed.length < 3 || isProductUrl(trimmed)) return
+    const timer = window.setTimeout(() => prefetchSearch(trimmed, supplierFilter), 300)
+    return () => window.clearTimeout(timer)
+  }, [term, supplierFilter])
 
   /** Enter, the Search button and AI Finder all submit the same global search. */
   const runSearch = (value = term) => { setTerm(value); search(value) }
