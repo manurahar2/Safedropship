@@ -6,7 +6,7 @@ import {
 import { usePremium } from './context'
 import { useStoreConnections } from './storeConnections'
 import { AMAZON_MARKETPLACES } from './amazon'
-import { listCustomers, type AdminCustomer } from '../data/adminService'
+import { isOwnerAccount, listCustomers, type AdminCustomer } from '../data/adminService'
 
 /**
  * The owner console as a dashboard section: first item in the sidebar, above
@@ -36,12 +36,29 @@ function readCommission(): number {
   }
 }
 
+function isSupplier(value: unknown): value is Supplier {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return typeof row.id === 'string' && row.id.length > 0
+    && typeof row.name === 'string' && row.name.length > 0
+    && typeof row.verified === 'boolean'
+    && (row.status === 'active' || row.status === 'suspended')
+}
+
 function readSuppliers(): Supplier[] {
   try {
     const raw = window.localStorage.getItem(SUPPLIERS_KEY)
-    if (raw) return JSON.parse(raw) as Supplier[]
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      /* Only a stored array of well-formed suppliers replaces the roster; anything
+         else (object, string, half-written rows) falls back to the defaults. */
+      if (Array.isArray(parsed)) {
+        const rows = parsed.filter(isSupplier)
+        if (rows.length) return rows
+      }
+    }
   } catch {
-    /* storage disabled: fall back to the default roster */
+    /* storage disabled or malformed JSON: fall back to the default roster */
   }
   return DEFAULT_SUPPLIERS
 }
@@ -57,15 +74,23 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
 }
 
 export default function AdminPanelView() {
-  const { notify, openStoreCenter, go } = usePremium()
+  const { notify, openStoreCenter, go, user, openAuth } = usePremium()
   const { stores } = useStoreConnections()
+  const isOwner = isOwnerAccount(user?.email, user?.role)
   const [customers, setCustomers] = useState<AdminCustomer[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(isOwner)
   const [error, setError] = useState('')
   const [commission, setCommission] = useState<number>(readCommission)
   const [suppliers, setSuppliers] = useState<Supplier[]>(readSuppliers)
 
   const load = useCallback(async () => {
+    /* Any other sign-in never reaches the owner API, so no 403 is triggered. */
+    if (!isOwner) {
+      setCustomers([])
+      setError('')
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -77,7 +102,7 @@ export default function AdminPanelView() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isOwner])
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load() }, 0)
@@ -85,12 +110,14 @@ export default function AdminPanelView() {
   }, [load])
 
   useEffect(() => {
+    if (!isOwner) return
     try { window.localStorage.setItem(COMMISSION_KEY, String(commission)) } catch { /* ignore */ }
-  }, [commission])
+  }, [commission, isOwner])
 
   useEffect(() => {
+    if (!isOwner) return
     try { window.localStorage.setItem(SUPPLIERS_KEY, JSON.stringify(suppliers)) } catch { /* ignore */ }
-  }, [suppliers])
+  }, [suppliers, isOwner])
 
   const toggleSupplier = (id: string, action: 'approve' | 'suspend') => {
     setSuppliers(previous => previous.map(supplier => (
@@ -103,6 +130,35 @@ export default function AdminPanelView() {
         : supplier
     )))
     notify(action === 'approve' ? 'Supplier approved and verified' : 'Supplier suspended')
+  }
+
+  if (!isOwner) {
+    return (
+      <div className="mx-auto max-w-lg pt-10">
+        <div className="sd-card p-6 text-center">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
+            <ShieldCheck className="h-6 w-6 text-slate-400" />
+          </span>
+          <h1 className="mt-3 text-lg font-extrabold text-slate-900">Admin Panel is owner-only</h1>
+          <p className="mx-auto mt-1.5 max-w-sm text-[11.5px] leading-relaxed text-slate-500">
+            This console lists every account, the connected stores and the platform controls, so it opens only with the site owner's sign-in.
+            {user ? ` You are signed in as ${user.email || user.name}.` : ''}
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              onClick={() => go('home')}
+              className="sd-btn sd-btn-primary text-white"
+              style={{ background: 'var(--sd-s)' }}
+            >
+              Back to dashboard
+            </button>
+            {!user && (
+              <button onClick={() => openAuth('login')} className="sd-btn sd-btn-ghost">Owner sign-in</button>
+            )}
+          </div>
+        </div>
+      </div>
+    )
   }
 
   const blocked = customers.filter(customer => customer.isBlocked).length

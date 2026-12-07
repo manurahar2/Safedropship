@@ -36,12 +36,25 @@ export type EmailTemplate = { id: string; name: string; subject: string; html: s
 
 export const ADMIN_EMAIL_HINT = (import.meta.env.VITE_ADMIN_EMAIL as string | undefined)?.toLowerCase() ?? ''
 
+/**
+ * Synchronous owner check for the dashboard shell: the Admin Panel item and
+ * the console behind it are shown only to the account named by
+ * `VITE_ADMIN_EMAIL`, or — when no hint is built in — to a profile carrying the
+ * `admin` role. The server re-checks every owner API call regardless.
+ */
+export function isOwnerAccount(email?: string | null, role?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase()
+  if (!normalized) return false
+  if (ADMIN_EMAIL_HINT) return normalized === ADMIN_EMAIL_HINT
+  return (role ?? '').trim().toLowerCase() === 'admin'
+}
+
 /** Client-side gate for the /admin route only — the server enforces the real check. */
 export async function isOwnerHint(): Promise<boolean> {
   const session = await getValidSession()
-  const email = session?.user.email?.toLowerCase() ?? ''
+  const email = session?.user.email ?? ''
   if (!email) return false
-  if (ADMIN_EMAIL_HINT) return email === ADMIN_EMAIL_HINT
+  if (ADMIN_EMAIL_HINT) return isOwnerAccount(email)
   // Without a build-time hint, let the server decide (403 hides the console).
   return true
 }

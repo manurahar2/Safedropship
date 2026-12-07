@@ -11,6 +11,7 @@ import { useInstalled, appById } from './appStore'
 import { useStore } from '../data/useStore'
 import { SUPPLIER_SOURCES as SUPPLIER_ROWS, SUPPLIER_FILTER_KEY, supplierCounts as countBySupplier } from './suppliers'
 import { KEYS, setStored, useStored, type ImportedProduct } from './store'
+import { isOwnerAccount } from '../data/adminService'
 
 /**
  * The seller's menu, in the order the workspace uses it: the owner console,
@@ -94,6 +95,9 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
   const supplierCounts: Record<string, number> = countBySupplier(orders)
   const [imported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [open, setOpen] = useState<Record<string, boolean>>({})
+  /* The owner console is not part of the seller menu: only the owner account sees it. */
+  const isOwner = isOwnerAccount(user?.email, user?.role)
+  const navItems = isOwner ? primaryNav : primaryNav.filter(item => item.id !== 'admin-panel')
 
   const toggle = (id: string) => setOpen(current => ({ ...current, [id]: !current[id] }))
 
@@ -117,10 +121,9 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
         )}
 
         <nav className="sd-rail-scroll flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
-          {primaryNav.map(item => {
+          {navItems.map(item => {
             const Icon = item.icon
             const active = item.match.includes(view)
-            const badge = item.id === 'admin-panel' ? 0 : 0
             return (
               <button
                 key={item.id}
@@ -130,14 +133,7 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
                 aria-current={active ? 'page' : undefined}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!rail && (
-                  <>
-                    <span className="flex-1">{item.label}</span>
-                    {badge > 0 && (
-                      <span className="rounded-full bg-white/20 px-1.5 text-[9px] font-bold">{badge}</span>
-                    )}
-                  </>
-                )}
+                {!rail && <span className="flex-1">{item.label}</span>}
               </button>
             )
           })}
