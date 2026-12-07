@@ -1,0 +1,70 @@
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import RequireAuth from './components/RequireAuth'
+import SubscriptionGate from './components/SubscriptionGate'
+
+/* Every route is its own chunk: a phone on 3G opening /search downloads the
+   results page and nothing else — not the landing page, the admin console, the
+   analytics suite or the supplier workspace. */
+const Landing = lazy(() => import('./pages/Landing'))
+const Workspace = lazy(() => import('./pages/Workspace'))
+const ProductIntelligence = lazy(() => import('./pages/ProductIntelligence'))
+const AdminPanel = lazy(() => import('./pages/AdminPanel'))
+const AdminConsolePage = lazy(() => import('./pages/AdminConsolePage'))
+const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'))
+const AppMarketplacePage = lazy(() => import('./pages/AppMarketplacePage'))
+const MyInstalledAppsPage = lazy(() => import('./pages/MyInstalledAppsPage'))
+const PremiumApp = lazy(() => import('./premium/PremiumApp'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const SubscribePage = lazy(() => import('./pages/SubscribePage'))
+
+/** Shown while a route chunk is still arriving — static, so a weak link is not
+ *  asked to animate anything before the page exists. */
+function BootSplash() {
+  return (
+    <div className="sd-boot" role="status" aria-live="polite">
+      <div className="sd-boot-card">
+        <span className="sd-boot-dot" />
+        <span className="sd-boot-line" />
+        <span className="sd-boot-line sd-boot-short" />
+      </div>
+      <span className="sd-boot-text">Opening SafeDropship…</span>
+    </div>
+  )
+}
+
+const discovery = (tab: 'high-demanding' | 'top-trending' | 'top-rated') => (
+  <RequireAuth>
+    <SubscriptionGate>
+      <DiscoveryPage tab={tab} />
+    </SubscriptionGate>
+  </RequireAuth>
+)
+
+export default function AppRoutes() {
+  return (
+    <Suspense fallback={<BootSplash />}>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
+        <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
+        <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
+        <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
+        <Route path="/settings" element={<PremiumApp initialView="settings" />} />
+        <Route path="/high-demanding" element={discovery('high-demanding')} />
+        <Route path="/top-trending" element={discovery('top-trending')} />
+        <Route path="/top-rated" element={discovery('top-rated')} />
+        <Route path="/dashboard" element={<PremiumApp />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
+        <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
+        <Route path="/app" element={<Workspace />} />
+        <Route path="/app/pricing" element={<Workspace initialView="billing" />} />
+        <Route path="/pricing" element={<Workspace initialView="billing" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
+  )
+}

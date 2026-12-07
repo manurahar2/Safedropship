@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Search, ShieldCheck, X } from 'lucide-react'
 import {
@@ -15,26 +15,69 @@ import { useStore } from '../data/useStore'
 import TopBar from './TopBar'
 import CategoryStrip from './CategoryStrip'
 import SideNav from './SideNav'
-import HomeView from './HomeView'
-import SellerCenter from './SellerCenter'
-import { AppWorkspaceView, ImportListView, OpenOrdersView, TrackingView } from './OperationsViews'
-import AppStoreModal from './AppStoreModal'
-import ProductModal from './ProductModal'
-import AuthModals from './AuthModals'
 import Footer from './Footer'
-import AiAssistant from './AiAssistant'
-import TrendingGrid from './TrendingGrid'
 import SearchView from './SearchView'
-import StoreConnectionCenter from './StoreConnectionCenter'
 import BackdropVideo from '../components/BackdropVideo'
 import { amazonReturned, shopifyReturnedStore } from './storeConnections'
 import { useWorkspaceSync } from './persistence'
-import {
-  ActivityView, BrandsView, CartView, CommunityView, CustomizationView, DisputesView,
-  FavoritesView, FulfillmentView, InventoryView, MyProductsView,
-  OrdersView, PackagingView, PrimeView, ShippingCalculatorView, SourcingView,
-  StoreProductsView, StoresView, SubscribeServiceView, ThreePLView, TicketView, WalletView,
-} from './WorkspaceViews'
+
+/* ------------------------------------------------------------------ chunks */
+/* Every dashboard section is its own download, fetched the first time the
+   seller opens it: the results page carries the shell and the grid, never the
+   wallet, the seller centre, the analytics tables or the app workspace. */
+const HomeView = lazy(() => import('./HomeView'))
+const TrendingGrid = lazy(() => import('./TrendingGrid'))
+const SellerCenter = lazy(() => import('./SellerCenter'))
+const AppStoreModal = lazy(() => import('./AppStoreModal'))
+const ProductModal = lazy(() => import('./ProductModal'))
+const AuthModals = lazy(() => import('./AuthModals'))
+const StoreConnectionCenter = lazy(() => import('./StoreConnectionCenter'))
+const AiAssistant = lazy(() => import('./AiAssistant'))
+const ImportListView = lazy(() => import('./OperationsViews').then(module => ({ default: module.ImportListView })))
+const TrackingView = lazy(() => import('./OperationsViews').then(module => ({ default: module.TrackingView })))
+const OpenOrdersView = lazy(() => import('./OperationsViews').then(module => ({ default: module.OpenOrdersView })))
+const AppWorkspaceView = lazy(() => import('./OperationsViews').then(module => ({ default: module.AppWorkspaceView })))
+
+/** One module, one chunk: whichever section opens first fetches that file. */
+const workspaceSection = <Name extends keyof typeof import('./WorkspaceViews')>(name: Name) =>
+  lazy(async () => {
+    const module = await import('./WorkspaceViews')
+    return { default: module[name] as ComponentType<Record<string, unknown>> }
+  })
+
+const ActivityView = workspaceSection('ActivityView')
+const BrandsView = workspaceSection('BrandsView')
+const CartView = workspaceSection('CartView')
+const CommunityView = workspaceSection('CommunityView')
+const CustomizationView = workspaceSection('CustomizationView')
+const DisputesView = workspaceSection('DisputesView')
+const FavoritesView = workspaceSection('FavoritesView')
+const FulfillmentView = workspaceSection('FulfillmentView')
+const InventoryView = workspaceSection('InventoryView')
+const MyProductsView = workspaceSection('MyProductsView')
+const OrdersView = workspaceSection('OrdersView')
+const PackagingView = workspaceSection('PackagingView')
+const PrimeView = workspaceSection('PrimeView')
+const ShippingCalculatorView = workspaceSection('ShippingCalculatorView')
+const SourcingView = workspaceSection('SourcingView')
+const StoreProductsView = workspaceSection('StoreProductsView')
+const StoresView = workspaceSection('StoresView')
+const SubscribeServiceView = workspaceSection('SubscribeServiceView')
+const ThreePLView = workspaceSection('ThreePLView')
+const TicketView = workspaceSection('TicketView')
+const WalletView = workspaceSection('WalletView')
+
+/** Shown while a section chunk is still arriving: static, no animation. */
+function SectionSkeleton() {
+  return (
+    <div className="space-y-3" role="status" aria-live="polite" aria-label="Opening this section">
+      <div className="h-5 w-40 rounded bg-slate-200/70" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map(index => <div key={index} className="h-32 rounded-xl bg-slate-200/50" />)}
+      </div>
+    </div>
+  )
+}
 
 function accountIdFor(email: string): string {
   let hash = 0
@@ -249,7 +292,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
 
           <main className="min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-[1700px] px-3 pb-20 pt-4 lg:px-5 lg:pb-4">
-              {renderView()}
+              <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
               {view === 'home' && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                   <ShieldCheck className="h-4 w-4 text-emerald-500" />
@@ -262,7 +305,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
           </main>
         </div>
 
-        <AiAssistant />
+        <Suspense fallback={null}><AiAssistant /></Suspense>
 
         {toast && (
           <div className="fixed bottom-5 left-1/2 z-[100] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xl">
@@ -270,10 +313,12 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
           </div>
         )}
 
-        {appStore.open && <AppStoreModal initialTab={appStore.tab} onClose={() => setAppStore({ open: false, tab: appStore.tab })} />}
-        {storeCenter.open && <StoreConnectionCenter initialPlatform={storeCenter.platformId} onClose={() => setStoreCenter({ open: false })} />}
-        {product && <ProductModal product={product} onClose={() => setProduct(null)} />}
-        {authMode && <AuthModals mode={authMode} onClose={() => setAuthMode(null)} onSignedIn={signedIn} />}
+        <Suspense fallback={null}>
+          {appStore.open && <AppStoreModal initialTab={appStore.tab} onClose={() => setAppStore({ open: false, tab: appStore.tab })} />}
+          {storeCenter.open && <StoreConnectionCenter initialPlatform={storeCenter.platformId} onClose={() => setStoreCenter({ open: false })} />}
+          {product && <ProductModal product={product} onClose={() => setProduct(null)} />}
+          {authMode && <AuthModals mode={authMode} onClose={() => setAuthMode(null)} onSignedIn={signedIn} />}
+        </Suspense>
 
         {info && (
           <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-3" onClick={() => setInfo(null)}>
