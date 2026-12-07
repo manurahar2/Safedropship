@@ -646,6 +646,12 @@ function ResultCard({ product, priced, landed, fmt, imported, pushed, pushing, o
           <MoneyRow label="Est. profit" value={priceKnown ? `${fmt(priced.profit)} · ${priced.margin}%` : '—'} strong={priceKnown} />
         </dl>
 
+        {!priceKnown && (
+          <span className="mt-2 inline-flex w-fit rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+            Price on supplier page
+          </span>
+        )}
+
         <div className="mt-2 flex items-baseline justify-between gap-1">
           <span className="text-[9.5px] font-bold uppercase tracking-wide text-slate-400">Sell at</span>
           <span className="text-[16px] font-extrabold text-slate-900" title="Suggested resale price from your pricing rule">
