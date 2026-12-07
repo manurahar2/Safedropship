@@ -186,6 +186,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       pass = await livePass(liveOptions, allowed, query)
     }
 
+    /* A scoped read can miss even when that supplier does hold the keyword: its
+       own page may be dropped, while the broad read — which also carries the
+       bundled snapshot and one index query covering this supplier — still lists
+       it. One broad pass, filtered to the requested supplier by `allowed`, is the
+       last chance before the page says nothing was found. */
+    if (pass.relevant.length === 0 && liveOptions.supplier !== 'all') {
+      liveAttempts = 3
+      pass = await livePass({ q: query, supplier: 'all' }, allowed, query)
+    }
+
     if (pass.relevant.length > 0) {
       finalResults = pass.relevant
       statuses = [...pass.statuses, ...extraStatuses]
