@@ -7,6 +7,7 @@ import SubscriptionGate from './components/SubscriptionGate'
    results page and nothing else — not the login card, the admin console, the
    analytics suite or the supplier workspace. */
 const LoginPage = lazy(() => import('./pages/LoginPage'))
+const SignupPage = lazy(() => import('./pages/SignupPage'))
 const Landing = lazy(() => import('./pages/Landing'))
 const Workspace = lazy(() => import('./pages/Workspace'))
 const ProductIntelligence = lazy(() => import('./pages/ProductIntelligence'))
@@ -43,14 +44,15 @@ const discovery = (tab: 'high-demanding' | 'top-trending' | 'top-rated') => (
   </RequireAuth>
 )
 
-/* The login page is the door: every workspace route sits behind RequireAuth, so
-   a signed-out visitor can reach nothing but the sign-in card (and the password
-   reset form it links to). */
+/* The login and signup pages are the door: every workspace route sits behind
+   RequireAuth, so a signed-out visitor can reach nothing but those two cards
+   (and the password reset form they link to). */
 export default function AppRoutes() {
   return (
     <Suspense fallback={<BootSplash />}>
       <Routes>
         <Route path="/" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/welcome" element={<RequireAuth><Landing /></RequireAuth>} />
         <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
