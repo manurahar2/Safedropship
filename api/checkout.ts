@@ -9,7 +9,7 @@
 
 import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
 import { requireUser } from './_auth'
-import { signGrant } from './subscription/activate'
+import { signGrant } from './subscription'
 
 type Body = { plan?: string; provider?: string }
 

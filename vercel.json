@@ -4,7 +4,11 @@
     "api/live-search.ts": { "maxDuration": 60 }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/api/admin/:route", "destination": "/api/admin?route=:route" },
+    { "source": "/api/shopify/:route", "destination": "/api/shopify?route=:route" },
+    { "source": "/api/amazon/:route", "destination": "/api/amazon?route=:route" },
+    { "source": "/api/suppliers/oauth/:route", "destination": "/api/suppliers?route=:route" },
+    { "source": "/api/subscription/:route", "destination": "/api/subscription?route=:route" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [

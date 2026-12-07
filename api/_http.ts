@@ -8,6 +8,7 @@
 export type ApiRequest = {
   method?: string
   query?: Record<string, string | string[] | undefined>
+  url?: string
   body?: unknown
   headers: Record<string, string | string[] | undefined>
 }
@@ -59,4 +60,23 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, ms =
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * The route a `vercel.json` rewrite put in the query string, so several public
+ * paths can be served by one serverless function (the Hobby plan allows 12 per
+ * deployment). Falls back to reading it off the raw URL when `req.query` is not
+ * parsed by the runtime.
+ */
+export function routeParam(req: ApiRequest): string {
+  const fromQuery = req.query?.route
+  if (typeof fromQuery === 'string' && fromQuery) return fromQuery
+  if (Array.isArray(fromQuery) && fromQuery[0]) return fromQuery[0]
+  const raw = req.url ?? ''
+  const index = raw.indexOf('?')
+  if (index >= 0) {
+    const value = new URLSearchParams(raw.slice(index + 1)).get('route')
+    if (value) return value
+  }
+  return ''
 }
