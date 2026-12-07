@@ -613,6 +613,16 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     for (let page = 1; page <= pages; page += 1) {
       pageTasks.push(async () => {
         try {
+          /* The page the typing prefetch read — or is still reading — is taken
+             from there: a guest's click then neither waits on a cold read of it
+             nor spends a second read on the same page. */
+          if (id === 'AliExpress' && page === 1) {
+            const warm = await takeWarmRead(cacheKey)
+            if (warm.length > 0) {
+              readings.push({ supplier: id, rows: warm, error: '' })
+              return
+            }
+          }
           const text = await readPage(targetFor(id, searchTerm, page), options.signal)
           readings.push({ supplier: id, rows: parseSupplierPage(id, text), error: '' })
         } catch (error) {
@@ -713,6 +723,59 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   return { items, statuses, fetchedAt: Date.now(), source: 'browser', pagesRead, proxyNote: proxy.note }
 }
 
+/* -------------------------------------------------------------- warm reads */
+
+/**
+ * One supplier page read while the seller is still typing, for a guest whose
+ * search has no server proxy behind it. AliExpress' first page is the source a
+ * browser search reads first anyway, so the read is never wasted: the search that
+ * follows reuses these rows instead of fetching the page a second time.
+ */
+const WARM_TTL = 2 * 60 * 1000
+/** The public reader caps reads per minute, so a warm-up never bursts. */
+const WARM_GAP = 4000
+const WARM_KEEP = 6
+
+const warmReads = new Map<string, { at: number; rows: Row[] }>()
+const warmPending = new Map<string, Promise<Row[]>>()
+let warmStartedAt = 0
+
+/** Reads that one page, hands its cards to the prefetch listeners, and keeps it. */
+async function warmGuestRead(
+  key: string,
+  keyword: string,
+  emit: (items: TrendProduct[]) => void,
+): Promise<Row[]> {
+  const running = warmPending.get(key)
+  if (running) return running
+  if (Date.now() - warmStartedAt < WARM_GAP) return []
+  warmStartedAt = Date.now()
+
+  const task = readPage(targetFor('AliExpress', keyword, 1))
+    .then(text => {
+      const rows = parseSupplierPage('AliExpress', text)
+      if (rows.length > 0) {
+        warmReads.set(key, { at: Date.now(), rows })
+        /* Keep only the newest keywords: a warm read is a hint, not a store. */
+        for (const old of [...warmReads.keys()].slice(0, Math.max(0, warmReads.size - WARM_KEEP))) warmReads.delete(old)
+        emit(rows.map(toTrendProduct))
+      }
+      return rows
+    })
+    .catch(() => [] as Row[])
+    .finally(() => { warmPending.delete(key) })
+  warmPending.set(key, task)
+  return task
+}
+
+/** Takes the prefetched page for a keyword, waiting for it when it is in flight. */
+async function takeWarmRead(key: string): Promise<Row[]> {
+  const saved = warmReads.get(key)
+  warmReads.delete(key)
+  if (saved && Date.now() - saved.at < WARM_TTL) return saved.rows
+  return warmPending.get(key) ?? []
+}
+
 /* ---------------------------------------------------------------- prefetch */
 
 /**
@@ -750,17 +813,28 @@ export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all
   prefetchAbort = controller
 
   const job: PrefetchJob = { partials: [], listeners: new Set(), result: Promise.resolve(null) }
+  const share = (items: TrendProduct[]) => {
+    job.partials.push(items)
+    job.listeners.forEach(listener => listener(items))
+  }
   prefetches.set(key, job)
   job.result = searchLive(keyword, {
     supplier,
     proxyOnly: true,
     signal: controller.signal,
-    onPartial: items => {
-      job.partials.push(items)
-      job.listeners.forEach(listener => listener(items))
-    },
+    onPartial: share,
   })
     .catch(() => null)
+    /* No signed-in proxy, so nothing was read yet: fetch the one page a guest
+       search reads first, now, while the seller is still typing. */
+    .then(result => {
+      if (!result || result.items.length > 0 || controller.signal.aborted) return result
+      if (supplier !== 'all' && supplier !== 'AliExpress') return result
+      /* Warm in the background: the click picks this page up inside its own read,
+         so nothing here is blocked and the page is never fetched twice. */
+      void warmGuestRead(key, keyword, share)
+      return result
+    })
     .finally(() => {
       job.listeners.clear()
       prefetches.delete(key)
