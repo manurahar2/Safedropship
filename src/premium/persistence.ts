@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
-import { db, USERS_COLLECTION } from '../data/firebase'
+import { USERS_COLLECTION } from '../data/firebase'
+import { getFirestoreClient } from '../data/firestore'
 import { KEYS, getStored, setStored, subscribeKey } from './store'
 import { PRICING_KEY } from './pricing'
 
@@ -22,14 +22,18 @@ const FIELDS: WorkspaceField[] = [
   { field: 'stores', key: KEYS.stores },
 ]
 
-const profileRef = (uid: string) => doc(db, USERS_COLLECTION, uid)
+const profileRef = async (uid: string) => {
+  const { fs, db } = await getFirestoreClient()
+  return fs.doc(db, USERS_COLLECTION, uid)
+}
 
 /** Writes one or more workspace values; a rejected rule or offline browser is ignored. */
 async function writeFields(uid: string, fields: WorkspaceField[]) {
   try {
     const workspace: Record<string, unknown> = { savedAt: new Date().toISOString() }
     for (const entry of fields) workspace[entry.field] = getStored<unknown>(entry.key, null)
-    await setDoc(profileRef(uid), { workspace }, { merge: true })
+    const { fs } = await getFirestoreClient()
+    await fs.setDoc(await profileRef(uid), { workspace }, { merge: true })
   } catch {
     /* offline, signed out or a rule rejected the write: localStorage still has it */
   }
@@ -42,7 +46,8 @@ async function writeFields(uid: string, fields: WorkspaceField[]) {
 export async function hydrateWorkspace(uid: string): Promise<'remote' | 'local' | 'offline'> {
   if (!uid) return 'offline'
   try {
-    const snapshot = await getDoc(profileRef(uid))
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDoc(await profileRef(uid))
     const saved = snapshot.exists() ? (snapshot.data().workspace as Record<string, unknown> | undefined) : undefined
     if (!saved || typeof saved !== 'object') {
       await writeFields(uid, FIELDS)

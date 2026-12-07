@@ -9,8 +9,8 @@
  * the same catalogue and order pipeline.
  */
 
-import { doc, getDocs, writeBatch } from 'firebase/firestore'
-import { auth, db, ordersRef, productsRef } from './firebase'
+import { auth, ordersRef, productsRef } from './firebase'
+import { getFirestoreClient } from './firestore'
 
 const SYNC_DEBOUNCE_MS = 1200
 const BATCH_LIMIT = 400
@@ -29,7 +29,9 @@ export async function loadWorkspaceSnapshot<TProduct, TOrder>(): Promise<Workspa
   const uid = auth.currentUser?.uid
   if (!uid) return null
   try {
-    const [productDocs, orderDocs] = await Promise.all([getDocs(productsRef(uid)), getDocs(ordersRef(uid))])
+    const { fs } = await getFirestoreClient()
+    const [productList, orderList] = await Promise.all([productsRef(uid), ordersRef(uid)])
+    const [productDocs, orderDocs] = await Promise.all([fs.getDocs(productList), fs.getDocs(orderList)])
     return {
       products: productDocs.docs.map(entry => entry.data() as TProduct),
       orders: orderDocs.docs.map(entry => entry.data() as TOrder),
@@ -44,22 +46,23 @@ async function writeCollection<T extends { id: string }>(
   path: 'products' | 'orders',
   items: T[],
 ) {
-  const reference = path === 'products' ? productsRef(uid) : ordersRef(uid)
-  const existing = await getDocs(reference)
+  const { fs, db } = await getFirestoreClient()
+  const reference = path === 'products' ? await productsRef(uid) : await ordersRef(uid)
+  const existing = await fs.getDocs(reference)
   const keep = new Set(items.map(item => docId(item.id)))
 
-  let batch = writeBatch(db)
+  let batch = fs.writeBatch(db)
   let pending = 0
   const flush = async () => {
     if (!pending) return
     await batch.commit()
-    batch = writeBatch(db)
+    batch = fs.writeBatch(db)
     pending = 0
   }
 
   for (const item of items) {
     const { id, ...rest } = item as T & Record<string, unknown>
-    batch.set(doc(reference, docId(String(id))), { ...clean(rest), id: String(id) }, { merge: true })
+    batch.set(fs.doc(reference, docId(String(id))), { ...clean(rest), id: String(id) }, { merge: true })
     pending += 1
     if (pending >= BATCH_LIMIT) await flush()
   }

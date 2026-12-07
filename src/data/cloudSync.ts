@@ -1,6 +1,6 @@
-import { doc, getDocs, setDoc } from 'firebase/firestore'
 import type { DisputeTicket } from '../components/DisputeCenter'
-import { db, disputesRef } from './firebase'
+import { disputesRef } from './firebase'
+import { getFirestoreClient } from './firestore'
 
 /** Dispute tickets live in the top-level `dispute_tickets` collection. */
 
@@ -13,7 +13,8 @@ const clean = <T,>(value: T): Record<string, unknown> => JSON.parse(JSON.stringi
 
 export async function fetchDisputeTickets(): Promise<DisputeTicket[] | null> {
   try {
-    const snapshot = await getDocs(disputesRef())
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDocs(await disputesRef())
     return snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }) as DisputeTicket)
   } catch {
     return null
@@ -22,9 +23,11 @@ export async function fetchDisputeTickets(): Promise<DisputeTicket[] | null> {
 
 export async function insertDisputeTicket(ticket: DisputeTicket): Promise<boolean> {
   try {
+    const { fs, db } = await getFirestoreClient()
+    const reference = await disputesRef()
     const payload = clean(ticket)
-    const id = typeof payload.id === 'string' && payload.id ? payload.id : doc(disputesRef()).id
-    await setDoc(doc(db, disputesRef().path, id), { ...payload, id }, { merge: true })
+    const id = typeof payload.id === 'string' && payload.id ? payload.id : fs.doc(reference).id
+    await fs.setDoc(fs.doc(db, reference.path, id), { ...payload, id }, { merge: true })
     return true
   } catch {
     return false

@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
-import { deleteDoc, doc, setDoc } from 'firebase/firestore'
-import { db, USERS_COLLECTION } from '../data/firebase'
+import { USERS_COLLECTION } from '../data/firebase'
+import { getFirestoreClient } from '../data/firestore'
 import { getValidSession } from '../data/authService'
 import { getStored, useStored, KEYS } from './store'
 
@@ -93,8 +93,9 @@ async function syncInstall(id: string) {
   try {
     const session = await getValidSession()
     if (!session) return
-    await setDoc(
-      doc(db, USERS_COLLECTION, session.user.id, 'installed_apps', id),
+    const { fs, db } = await getFirestoreClient()
+    await fs.setDoc(
+      fs.doc(db, USERS_COLLECTION, session.user.id, 'installed_apps', id),
       { appId: id, name: app.name, status: 'installed', installedAt: new Date().toISOString(), autoSync: false },
       { merge: true },
     )
@@ -107,7 +108,8 @@ async function syncUninstall(id: string) {
   try {
     const session = await getValidSession()
     if (!session) return
-    await deleteDoc(doc(db, USERS_COLLECTION, session.user.id, 'installed_apps', id))
+    const { fs, db } = await getFirestoreClient()
+    await fs.deleteDoc(fs.doc(db, USERS_COLLECTION, session.user.id, 'installed_apps', id))
   } catch {
     /* rules, network or signed-out: the local uninstall stands */
   }

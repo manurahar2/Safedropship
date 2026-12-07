@@ -1,9 +1,9 @@
-import { deleteDoc, doc, setDoc } from 'firebase/firestore'
 import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { KEYS, getStored, setStored, useStored } from './store'
 import { consumeShopifyReturn } from './shopify'
 import { amazonPlatformId, consumeAmazonReturn, marketplaceById } from './amazon'
-import { db, USERS_COLLECTION } from '../data/firebase'
+import { USERS_COLLECTION } from '../data/firebase'
+import { getFirestoreClient } from '../data/firestore'
 import { getValidSession } from '../data/authService'
 
 /** A marketplace connection saved in this browser and mirrored to Firestore. */
@@ -48,8 +48,9 @@ async function syncStore(store: PremiumStore) {
   try {
     const session = await getValidSession()
     if (!session) return
-    await setDoc(
-      doc(db, USERS_COLLECTION, session.user.id, 'connections', store.platformId),
+    const { fs, db } = await getFirestoreClient()
+    await fs.setDoc(
+      fs.doc(db, USERS_COLLECTION, session.user.id, 'connections', store.platformId),
       {
         appId: store.platformId,
         name: store.name,
@@ -76,7 +77,8 @@ async function removeStore(platformId: string) {
   try {
     const session = await getValidSession()
     if (!session) return
-    await deleteDoc(doc(db, USERS_COLLECTION, session.user.id, 'connections', platformId))
+    const { fs, db } = await getFirestoreClient()
+    await fs.deleteDoc(fs.doc(db, USERS_COLLECTION, session.user.id, 'connections', platformId))
   } catch {
     /* rules, network or signed-out: the local disconnect stands */
   }

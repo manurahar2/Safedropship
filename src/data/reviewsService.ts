@@ -1,6 +1,6 @@
-import { deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where } from 'firebase/firestore'
 import { getValidSession, type AuthSession } from './authService'
-import { db, reviewsRef } from './firebase'
+import { reviewsRef } from './firebase'
+import { getFirestoreClient } from './firestore'
 
 /**
  * Customer reviews live in the Firestore `reviews` collection, one document per
@@ -71,7 +71,8 @@ const newestFirst = (a: Review, b: Review) => (a.created_at < b.created_at ? 1 :
 /** Approved reviews only — this is what every visitor sees. */
 export async function fetchApprovedReviews(): Promise<ReviewResult<Review[]>> {
   try {
-    const snapshot = await getDocs(query(reviewsRef(), where('status', '==', 'approved'), limit(200)))
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDocs(fs.query(await reviewsRef(), fs.where('status', '==', 'approved'), fs.limit(200)))
     return { ok: true, data: snapshot.docs.map(entry => normalizeReview(entry.id, entry.data())).sort(newestFirst) }
   } catch (error) {
     return { ok: false, error: failure(error) }
@@ -80,7 +81,8 @@ export async function fetchApprovedReviews(): Promise<ReviewResult<Review[]>> {
 
 export async function fetchMyReview(session: AuthSession): Promise<ReviewResult<Review | null>> {
   try {
-    const snapshot = await getDoc(doc(db, COLLECTION, session.user.id))
+    const { fs, db } = await getFirestoreClient()
+    const snapshot = await fs.getDoc(fs.doc(db, COLLECTION, session.user.id))
     return { ok: true, data: snapshot.exists() ? normalizeReview(snapshot.id, snapshot.data()) : null }
   } catch (error) {
     return { ok: false, error: failure(error) }
@@ -102,8 +104,9 @@ export async function submitReview({
     session.user.email?.split('@')[0] ||
     'SafeDropship customer'
   try {
-    const reference = doc(db, COLLECTION, session.user.id)
-    const existing = await getDoc(reference)
+    const { fs, db } = await getFirestoreClient()
+    const reference = fs.doc(db, COLLECTION, session.user.id)
+    const existing = await fs.getDoc(reference)
     const payload = {
       user_id: session.user.id,
       author_name: authorName,
@@ -115,7 +118,7 @@ export async function submitReview({
         : new Date().toISOString(),
       moderated_at: null,
     }
-    await setDoc(reference, payload, { merge: true })
+    await fs.setDoc(reference, payload, { merge: true })
     return { ok: true, data: normalizeReview(reference.id, payload) }
   } catch (error) {
     return { ok: false, error: failure(error) }
@@ -130,7 +133,8 @@ export function isReviewModerator(session: AuthSession | null): boolean {
 export async function fetchModerationQueue(session: AuthSession): Promise<ReviewResult<Review[]>> {
   void session
   try {
-    const snapshot = await getDocs(reviewsRef())
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDocs(await reviewsRef())
     return { ok: true, data: snapshot.docs.map(entry => normalizeReview(entry.id, entry.data())).sort(newestFirst) }
   } catch (error) {
     return { ok: false, error: failure(error) }
@@ -143,13 +147,14 @@ export async function setReviewStatus(
   status: ReviewStatus,
 ): Promise<ReviewResult<Review>> {
   try {
-    const reference = doc(db, COLLECTION, reviewId)
-    await updateDoc(reference, {
+    const { fs, db } = await getFirestoreClient()
+    const reference = fs.doc(db, COLLECTION, reviewId)
+    await fs.updateDoc(reference, {
       status,
       moderated_at: new Date().toISOString(),
       moderated_by: session.user.id,
     })
-    const snapshot = await getDoc(reference)
+    const snapshot = await fs.getDoc(reference)
     return { ok: true, data: normalizeReview(reference.id, snapshot.data()) }
   } catch (error) {
     return { ok: false, error: failure(error) }
@@ -159,7 +164,8 @@ export async function setReviewStatus(
 export async function deleteReview(session: AuthSession, reviewId: string): Promise<ReviewResult<true>> {
   void session
   try {
-    await deleteDoc(doc(db, COLLECTION, reviewId))
+    const { fs, db } = await getFirestoreClient()
+    await fs.deleteDoc(fs.doc(db, COLLECTION, reviewId))
     return { ok: true, data: true }
   } catch (error) {
     return { ok: false, error: failure(error) }

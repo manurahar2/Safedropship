@@ -1,7 +1,7 @@
 import { getValidSession } from './authService'
 import { apiFetch, readApiError } from './apiClient'
 import { connectionsRef, fetchUserField, patchUserProfile } from './firebase'
-import { deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore'
+import { getFirestoreClient } from './firestore'
 
 export type AppId =
   | 'amazon-us'
@@ -203,7 +203,8 @@ function writeFallback(userId: string, connections: AppConnection[]) {
  */
 async function fetchUserConnections(uid: string): Promise<AppConnection[] | null> {
   try {
-    const snapshot = await getDocs(connectionsRef(uid))
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDocs(await connectionsRef(uid))
     if (snapshot.empty) {
       const legacy = await fetchUserField<unknown>(uid, 'connectedApps')
       const normalized = normalizeConnections(legacy ?? [])
@@ -218,9 +219,11 @@ async function fetchUserConnections(uid: string): Promise<AppConnection[] | null
 
 async function migrateLegacy(uid: string, connections: AppConnection[]) {
   try {
+    const { fs } = await getFirestoreClient()
+    const reference = await connectionsRef(uid)
     await Promise.all(
       connections.map(connection =>
-        setDoc(doc(connectionsRef(uid), connection.appId), sanitize(connection), { merge: true }),
+        fs.setDoc(fs.doc(reference, connection.appId), sanitize(connection), { merge: true }),
       ),
     )
   } catch {
@@ -278,7 +281,8 @@ export async function saveConnection(input: {
   }
 
   try {
-    await setDoc(doc(connectionsRef(session.user.id), connection.appId), sanitize(connection), { merge: true })
+    const { fs } = await getFirestoreClient()
+    await fs.setDoc(fs.doc(await connectionsRef(session.user.id), connection.appId), sanitize(connection), { merge: true })
   } catch {
     throw new Error('Firestore could not save the connection. Check your network and try again.')
   }
@@ -298,7 +302,8 @@ export async function disconnectApp(appId: AppId): Promise<AppConnection[]> {
   // would otherwise resurrect the connection we are about to delete.
   const current = (await fetchUserConnections(session.user.id)) ?? readFallback(session.user.id)
   try {
-    await deleteDoc(doc(connectionsRef(session.user.id), appId))
+    const { fs } = await getFirestoreClient()
+    await fs.deleteDoc(fs.doc(await connectionsRef(session.user.id), appId))
   } catch {
     /* fall through to the local mirror */
   }

@@ -64,7 +64,9 @@ export default function BackdropVideo({ tone = 'dark' }: { tone?: 'dark' | 'ligh
           muted
           loop
           playsInline
-          preload="none"
+          preload="metadata"
+          controls={false}
+          disablePictureInPicture
           tabIndex={-1}
           onError={() => setFailed(true)}
         >

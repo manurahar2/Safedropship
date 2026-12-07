@@ -32,6 +32,7 @@ const AppStoreModal = lazy(() => import('./AppStoreModal'))
 const ProductModal = lazy(() => import('./ProductModal'))
 const AuthModals = lazy(() => import('./AuthModals'))
 const StoreConnectionCenter = lazy(() => import('./StoreConnectionCenter'))
+const AdminPanelView = lazy(() => import('./AdminPanelView'))
 const AiAssistant = lazy(() => import('./AiAssistant'))
 const ImportListView = lazy(() => import('./OperationsViews').then(module => ({ default: module.ImportListView })))
 const TrackingView = lazy(() => import('./OperationsViews').then(module => ({ default: module.TrackingView })))
@@ -221,6 +222,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
   const renderView = () => {
     if (view.startsWith('app:')) return <AppWorkspaceView appId={view.slice(4)} />
     switch (view) {
+      case 'admin-panel': return <AdminPanelView />
       case 'settings': return <SellerCenter />
       case 'search': return <SearchView />
       case 'import-list': return <ImportListView />

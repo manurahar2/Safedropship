@@ -7,13 +7,14 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        /* Firebase (auth + Firestore) and the React runtime are their own files:
-           they change far less often than the app, so they stay cached across
-           deploys, and the route chunks that need them fetch them in parallel
-           instead of inside one big entry bundle. */
+        /* The React runtime changes far less often than the app, so it stays in
+           its own long-lived file. Firebase is deliberately NOT grouped: a manual
+           group would pull Firestore's shared internals into one chunk with Auth,
+           and the whole thing would be preloaded on first paint again. Left to the
+           dynamic import in `src/data/firestore.ts`, Firestore and its exclusive
+           dependencies form an async chunk that only loads on the first read. */
         codeSplitting: {
           groups: [
-            { name: 'firebase', test: /[\\/]node_modules[\\/](@firebase|firebase)[\\/]/ },
             { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
           ],
         },

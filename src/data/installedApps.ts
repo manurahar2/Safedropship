@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore'
 import { getValidSession } from './authService'
 import { apiFetch, readApiError } from './apiClient'
-import { db, USERS_COLLECTION } from './firebase'
+import { USERS_COLLECTION } from './firebase'
+import { getFirestoreClient } from './firestore'
 import { marketplaceApp } from './appMarketplace'
 
 /**
@@ -30,7 +30,10 @@ export type InstalledApp = {
 
 export const INSTALLED_APPS_CHANGED_EVENT = 'safedropship:installed-apps-changed'
 
-const installedCollection = (uid: string) => collection(db, USERS_COLLECTION, uid, 'installed_apps')
+const installedCollection = async (uid: string) => {
+  const { fs, db } = await getFirestoreClient()
+  return fs.collection(db, USERS_COLLECTION, uid, 'installed_apps')
+}
 
 function announce() {
   try {
@@ -61,7 +64,8 @@ export async function getInstalledApps(): Promise<InstalledApp[]> {
   const session = await getValidSession()
   if (!session) return []
   try {
-    const snapshot = await getDocs(installedCollection(session.user.id))
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDocs(await installedCollection(session.user.id))
     return snapshot.docs
       .map(entry => normalize(entry.id, entry.data()))
       .filter((item): item is InstalledApp => item !== null)
@@ -90,8 +94,9 @@ export async function installApp(appId: string): Promise<InstalledApp> {
     installedAt: new Date().toISOString(),
   }
   try {
-    await setDoc(
-      doc(installedCollection(session.user.id), appId),
+    const { fs } = await getFirestoreClient()
+    await fs.setDoc(
+      fs.doc(await installedCollection(session.user.id), appId),
       { appId, name: def.name, status: 'installed', installedAt: record.installedAt, autoSync: false },
       { merge: true },
     )
@@ -106,7 +111,8 @@ export async function uninstallApp(appId: string): Promise<void> {
   const session = await getValidSession()
   if (!session) return
   try {
-    await deleteDoc(doc(installedCollection(session.user.id), appId))
+    const { fs } = await getFirestoreClient()
+    await fs.deleteDoc(fs.doc(await installedCollection(session.user.id), appId))
   } catch {
     throw new Error('The app could not be uninstalled. Try again.')
   }
@@ -125,8 +131,9 @@ export async function markAuthorized(
   const session = await getValidSession()
   if (!session) throw new Error('Sign in before authorizing an app.')
   try {
-    await setDoc(
-      doc(installedCollection(session.user.id), appId),
+    const { fs } = await getFirestoreClient()
+    await fs.setDoc(
+      fs.doc(await installedCollection(session.user.id), appId),
       {
         appId,
         name: marketplaceApp(appId)?.name ?? appId,
@@ -147,7 +154,8 @@ export async function setAutoSync(appId: string, enabled: boolean): Promise<void
   const session = await getValidSession()
   if (!session) return
   try {
-    await setDoc(doc(installedCollection(session.user.id), appId), { autoSync: enabled }, { merge: true })
+    const { fs } = await getFirestoreClient()
+    await fs.setDoc(fs.doc(await installedCollection(session.user.id), appId), { autoSync: enabled }, { merge: true })
   } catch {
     throw new Error('The sync setting could not be saved.')
   }

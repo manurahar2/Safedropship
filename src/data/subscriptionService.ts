@@ -9,10 +9,10 @@
  * and labelled as such instead of pretending money moved.
  */
 
-import { doc, getDoc } from 'firebase/firestore'
 import { getValidSession } from './authService'
 import { apiFetch, readApiError } from './apiClient'
-import { db, USERS_COLLECTION, fetchUserField, patchUserProfile } from './firebase'
+import { USERS_COLLECTION, fetchUserField, patchUserProfile } from './firebase'
+import { getFirestoreClient } from './firestore'
 import { savePlan, type PlanId } from './planService'
 
 export type SubscriptionPlanId = 'trial' | 'starter' | 'pro'
@@ -197,8 +197,9 @@ export async function skipPlanSelection(): Promise<void> {
   }
 }
 
-function subscriptionRef(uid: string) {
-  return doc(db, USERS_COLLECTION, uid, 'subscription', 'current')
+async function subscriptionRef(uid: string) {
+  const { fs, db } = await getFirestoreClient()
+  return fs.doc(db, USERS_COLLECTION, uid, 'subscription', 'current')
 }
 
 export async function loadSubscription(): Promise<Subscription | null> {
@@ -206,7 +207,8 @@ export async function loadSubscription(): Promise<Subscription | null> {
   if (!session) return null
   const uid = session.user.id
   try {
-    const snapshot = await getDoc(subscriptionRef(uid))
+    const { fs } = await getFirestoreClient()
+    const snapshot = await fs.getDoc(await subscriptionRef(uid))
     if (snapshot.exists()) {
       const parsed = normalize(snapshot.data())
       if (parsed) {

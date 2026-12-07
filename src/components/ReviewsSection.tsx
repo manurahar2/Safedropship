@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, Send, ShieldCheck, Star } from 'lucide-react'
 import {
   averageRating,
@@ -39,8 +39,30 @@ export default function ReviewsSection({
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  /* Nothing reads Firestore until the reviews block is actually scrolled near:
+     the SDK is a 176 kB chunk and the login page must not fetch it for a block
+     the visitor may never reach. */
+  const [inView, setInView] = useState(false)
 
   useEffect(() => {
+    const element = sectionRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setInView(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '300px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!inView) return
     let cancelled = false
 
     const load = async () => {
@@ -70,7 +92,7 @@ export default function ReviewsSection({
 
     void load()
     return () => { cancelled = true }
-  }, [reloadKey])
+  }, [reloadKey, inView])
 
   const average = averageRating(reviews)
   const submit = async (event: React.FormEvent) => {
@@ -94,7 +116,7 @@ export default function ReviewsSection({
   }
 
   return (
-    <section id="reviews" className={embedded ? 'space-y-4 scroll-mt-20' : 'py-16 max-w-[1400px] mx-auto px-4 lg:px-6 scroll-mt-20'}>
+    <section ref={sectionRef} id="reviews" className={embedded ? 'space-y-4 scroll-mt-20' : 'py-16 max-w-[1400px] mx-auto px-4 lg:px-6 scroll-mt-20'}>
       <div className={embedded ? '' : 'text-center mb-8'}>
         <h2 className={embedded ? 'text-2xl font-bold' : 'text-3xl lg:text-4xl font-extrabold'}>Customer Ratings &amp; Reviews</h2>
         <p className="text-slate-400 mt-2 text-sm">Real feedback from SafeDropship sellers and suppliers. Every review is moderated before it appears.</p>
