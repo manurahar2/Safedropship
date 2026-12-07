@@ -33,6 +33,8 @@ export type SearchQuota = {
 }
 
 const WINDOW_MS = 10 * 60_000
+/** The window the budget is counted over, for the health route. */
+export const QUOTA_WINDOW_MINUTES = WINDOW_MS / 60_000
 const DEFAULT_LIMIT = 12
 /** Clearing the map keeps a long-lived instance from holding every uid forever. */
 const MEMORY_LIMIT = 2_000

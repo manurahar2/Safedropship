@@ -30,6 +30,9 @@ const READER = 'https://r.jina.ai/'
  *  free tier still answers, just slower and with the occasional dropped page. */
 const readerKey = () => process.env.JINA_API_KEY?.trim() ?? ''
 
+/** True when this deployment reads supplier pages with its own reader key. */
+export const readerKeyConfigured = () => Boolean(readerKey())
+
 export type LiveSearchOptions = {
   q: string
   supplier?: LiveSupplierName | 'all'

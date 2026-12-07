@@ -80,6 +80,13 @@ export function providerFor(id: SupplierId) {
   return SUPPLIERS.find(item => item.id === id)
 }
 
+/** The platform keys the AliExpress adapter signs its calls with. */
+export const aliExpressConfigured = () =>
+  Boolean(env('ALIEXPRESS_APP_KEY') && env('ALIEXPRESS_APP_SECRET'))
+
+/** The platform keys the CJ adapter signs its calls with. */
+export const cjConfigured = () => Boolean(env('CJ_API_KEY') && env('CJ_EMAIL'))
+
 const toPrice = (value: unknown): number => {
   const raw = typeof value === 'number' ? value : parseFloat(String(value ?? '').replace(/[^0-9.]/g, ''))
   return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 100) / 100 : 0
@@ -230,10 +237,10 @@ export async function searchSupplier(id: SupplierId, query: string): Promise<Sea
     results: [],
   })
 
-  if (id === 'aliexpress' && !(env('ALIEXPRESS_APP_KEY') && env('ALIEXPRESS_APP_SECRET'))) {
+  if (id === 'aliexpress' && !aliExpressConfigured()) {
     return catalogOnly('AliExpress catalogue is served from SafeDropship’s verified catalog for this keyword.')
   }
-  if (id === 'cj' && !(env('CJ_API_KEY') && env('CJ_EMAIL'))) {
+  if (id === 'cj' && !cjConfigured()) {
     return catalogOnly('CJ catalogue is served from SafeDropship’s verified catalog for this keyword.')
   }
 

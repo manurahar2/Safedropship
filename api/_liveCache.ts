@@ -42,6 +42,38 @@ const MEMORY_LIMIT = 50
 
 const memory = new Map<string, CachedSearch>()
 
+/**
+ * Counters for the owner health route: how often a search was answered without
+ * reading a supplier page. They describe this serverless instance only — a cold
+ * instance starts at zero, which is itself the useful signal when no Firestore
+ * service account is configured.
+ */
+const startedAt = Date.now()
+const stats = { lookups: 0, hits: 0, writes: 0 }
+
+export type CacheStats = {
+  lookups: number
+  hits: number
+  /** Answered from cache ÷ looked up, 0…1. Zero until a search runs here. */
+  hitRate: number
+  writes: number
+  /** Keywords this instance holds in memory right now. */
+  entries: number
+  /** When this instance started counting. */
+  since: number
+}
+
+export function cacheStats(): CacheStats {
+  return {
+    lookups: stats.lookups,
+    hits: stats.hits,
+    hitRate: stats.lookups === 0 ? 0 : Math.round((stats.hits / stats.lookups) * 1000) / 1000,
+    writes: stats.writes,
+    entries: memory.size,
+    since: startedAt,
+  }
+}
+
 /** One entry per supplier filter and keyword, e.g. `all:phone case`. */
 export function cacheKeyFor(input: { q: string; supplier?: string; trending?: boolean }): string {
   const supplier = input.supplier ?? 'all'
@@ -58,8 +90,12 @@ function remember(key: string, value: CachedSearch) {
 }
 
 export async function readCached(key: string, ttl: number): Promise<CachedSearch | null> {
+  stats.lookups += 1
   const local = memory.get(key)
-  if (local && Date.now() - local.savedAt < ttl) return local
+  if (local && Date.now() - local.savedAt < ttl) {
+    stats.hits += 1
+    return local
+  }
   if (!firestoreAdminConfigured()) return null
 
   const document = await getDocument(`${COLLECTION}/${documentId(key)}`)
@@ -68,6 +104,7 @@ export async function readCached(key: string, ttl: number): Promise<CachedSearch
     const parsed = JSON.parse(document.payload) as CachedSearch
     if (!Array.isArray(parsed.items) || Date.now() - Number(parsed.savedAt) >= ttl) return null
     remember(key, parsed)
+    stats.hits += 1
     return parsed
   } catch {
     return null
@@ -77,6 +114,7 @@ export async function readCached(key: string, ttl: number): Promise<CachedSearch
 export async function writeCached(key: string, value: CachedSearch): Promise<void> {
   const trimmed: CachedSearch = { ...value, items: value.items.slice(0, MAX_ITEMS) }
   remember(key, trimmed)
+  stats.writes += 1
   if (!firestoreAdminConfigured()) return
   try {
     await setDocument(`${COLLECTION}/${documentId(key)}`, {
