@@ -448,7 +448,7 @@ export default function SearchView() {
               : stalled
                 ? `No supplier page answered inside the ${READ_BUDGET_SEC} second budget on this connection. Search the keyword again, or open it on a supplier site.`
                 : supplier === 'Made-in-China'
-                ? `${supplier} is read by the server proxy. Choose “All Suppliers” to read the other sources as well, or paste a product URL.`
+                ? 'Choose “All Suppliers” to read every source as well, or paste a product URL.'
                 : 'Try a shorter keyword or paste a product URL.'}
           </p>
         </div>

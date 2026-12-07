@@ -23,12 +23,12 @@ export type BackdropVariant = 'login' | 'dashboard'
 
 const CLIPS: Record<BackdropVariant, string[]> = {
   login: [
-    'https://videos.pexels.com/video-files/8155850/8155850-hd_1280_720_25fps.mp4',
-    'https://videos.pexels.com/video-files/6684099/6684099-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/8155850/8155850-hd_1920_1080_25fps.mp4',
+    'https://videos.pexels.com/video-files/6684099/6684099-hd_1920_1080_25fps.mp4',
   ],
   dashboard: [
-    'https://videos.pexels.com/video-files/6828712/6828712-hd_1280_720_25fps.mp4',
-    'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6828712/6828712-hd_1920_1080_25fps.mp4',
+    'https://videos.pexels.com/video-files/6828729/6828729-hd_1920_1080_25fps.mp4',
   ],
 }
 

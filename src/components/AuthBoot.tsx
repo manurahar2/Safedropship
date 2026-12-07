@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Shield } from 'lucide-react'
-import { authReady } from '../data/authService'
+import { authReady, completeRedirectSignIn } from '../data/authService'
 
 function BootSplash({ label }: { label: string }) {
   return (
@@ -26,6 +26,9 @@ export default function AuthBoot({ children }: { children: React.ReactNode }) {
     let cancelled = false
     authReady()
       .catch(() => null)
+      /* A provider redirect comes back here: finishing it before the first render
+         means the returning visitor never flashes the login page. */
+      .then(() => completeRedirectSignIn().catch(() => null))
       .finally(() => { if (!cancelled) setReady(true) })
     return () => { cancelled = true }
   }, [])

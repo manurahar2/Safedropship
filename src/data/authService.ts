@@ -16,9 +16,11 @@ import {
   onAuthStateChanged,
   RecaptchaVerifier,
   sendPasswordResetEmail,
+  getRedirectResult,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithRedirect,
   type ConfirmationResult,
   signOut,
   updateEmail,
@@ -270,24 +272,85 @@ export async function confirmPhoneOtp(code: string): Promise<AuthSession> {
   return session
 }
 
-/** Opens the provider popup and returns the signed-in session. */
-export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSession> {
-  const credential = await signInWithPopup(auth, providerFor(provider))
-  const user = credential.user
+/**
+ * Thrown when the popup could not open and the flow continued as a redirect.
+ * The page is about to navigate away, so callers must keep their "signing in"
+ * state instead of showing an error.
+ */
+export const OAUTH_REDIRECT_CODE = 'auth/redirecting'
+
+/** A sign-in window is already open: a second click must not cancel the first. */
+let oauthInFlight = false
+
+/** Shared tail of every provider flow: profile, session mirror, return. */
+async function finishOAuth(user: User, authProvider: string): Promise<AuthSession> {
+  /* A profile write must never cancel a sign-in that already succeeded: the
+     account is authenticated at this point, and the profile is retried later. */
   await ensureUserProfile(user.uid, {
     email: user.email ?? undefined,
     displayName: user.displayName ?? undefined,
-    authProvider: provider === 'google' ? 'google' : provider,
+    authProvider,
     phoneNumber: user.phoneNumber ?? '',
     paymentStatus: 'none',
     isBlocked: false,
     signupDate,
     lastLoginAt: signupDate,
-  })
+  }).catch(() => null)
   invalidateProfile(user.uid)
-  const session = toSession(user, await profileFor(user.uid, true))
+  const session = toSession(user, await profileFor(user.uid, true).catch(() => null))
   writeSession(session)
   return session
+}
+
+function popupUnavailable(code: string): boolean {
+  return code.includes('popup-blocked')
+    || code.includes('operation-not-supported')
+    || code.includes('web-storage-unsupported')
+    || code.includes('popup-closed-by-user') && code.includes('blocked')
+}
+
+/**
+ * Opens the provider popup and returns the signed-in session. A blocked popup is
+ * retried as a redirect instead of failing, and a second click while a window is
+ * already open is refused so it cannot cancel the flow in progress.
+ */
+export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSession> {
+  if (oauthInFlight) {
+    throw Object.assign(new Error('A sign-in window is already open — finish it there.'), { code: 'auth/sign-in-in-progress' })
+  }
+  oauthInFlight = true
+  try {
+    let user: User
+    try {
+      const credential = await signInWithPopup(auth, providerFor(provider))
+      user = credential.user
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code ?? ''
+      if (!popupUnavailable(code)) throw error
+      /* No usable popup (blocked, sandboxed, or no storage in this context): the
+         redirect keeps the same account chooser and completes on return. */
+      await signInWithRedirect(auth, providerFor(provider))
+      throw Object.assign(new Error('Continuing in this window…'), { code: OAUTH_REDIRECT_CODE })
+    }
+    return await finishOAuth(user, provider)
+  } finally {
+    oauthInFlight = false
+  }
+}
+
+/**
+ * Completes a redirect sign-in on the way back. Called once at boot, before the
+ * app decides whether there is a session, so the returning page lands signed in.
+ */
+export async function completeRedirectSignIn(): Promise<AuthSession | null> {
+  try {
+    const credential = await getRedirectResult(auth)
+    if (!credential?.user) return null
+    return await finishOAuth(credential.user, 'google')
+  } catch {
+    /* Nothing to complete, or the provider declined: the login page says so. */
+    return null
+  }
 }
 
 export async function signOutUser(): Promise<void> {

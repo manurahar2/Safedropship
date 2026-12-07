@@ -7,7 +7,7 @@ import {
 import { apiService, type Role } from '../data/apiService'
 import PhoneSignIn from './PhoneSignIn'
 import {
-  OAUTH_PROVIDERS, requestPasswordReset, signInWithOAuth, signInWithPassword,
+  OAUTH_PROVIDERS, OAUTH_REDIRECT_CODE, requestPasswordReset, signInWithOAuth, signInWithPassword,
   signUpWithPassword, type OAuthProvider,
 } from '../data/authService'
 
@@ -142,6 +142,9 @@ export default function AuthModal({
       })
       finish(sessionRole)
     } catch (err) {
+      /* The provider window was blocked and the page is redirecting instead:
+         keep the busy state, so the sign-in step never appears to vanish. */
+      if ((err as { code?: string } | null)?.code === OAUTH_REDIRECT_CODE) return
       setError(friendlyAuthError(err))
       setOauth(null)
     }
