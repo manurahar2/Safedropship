@@ -25,3 +25,7 @@ dist-ssr
 
 # Local project archive (not source)
 *.zip
+
+# Compiled serverless output: Vercel compiles api/*.ts itself.
+api/*.js
+src/premium/relevance.js
