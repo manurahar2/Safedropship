@@ -104,6 +104,92 @@ export function consumeAmazonReturn(): AmazonReturn | null {
   }
 }
 
+export type AmazonPushItem = {
+  id: string
+  sku: string
+  title: string
+  description?: string
+  price: number
+  quantity?: number
+  asin?: string
+}
+
+export type AmazonIssue = { sku?: string; message: string; severity?: string }
+
+export type AmazonPushReply = {
+  ok: boolean
+  feedId?: string
+  processingStatus?: 'IN_QUEUE' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED' | 'FATAL'
+  issues: AmazonIssue[]
+  error?: string
+}
+
+type AmazonReplyPayload = {
+  ok?: boolean
+  feedId?: string
+  processingStatus?: AmazonPushReply['processingStatus']
+  issues?: AmazonIssue[]
+  error?: string
+}
+
+const normalise = (payload: AmazonReplyPayload | null, fallbackError: string): AmazonPushReply => ({
+  ok: payload?.ok === true,
+  feedId: payload?.feedId,
+  processingStatus: payload?.processingStatus,
+  issues: payload?.issues ?? [],
+  error: payload?.ok === true ? payload?.error : payload?.error ?? fallbackError,
+})
+
+/**
+ * Publishes the staged products to the authorized Amazon store.
+ *
+ * The browser sends SKUs, titles and prices only: the seller's refresh token and
+ * the deployment's app credentials stay on the server, which builds and submits
+ * the SP-API feed. A feed Amazon is still processing is polled a few times so the
+ * reply usually carries the real per-SKU result instead of "queued".
+ */
+export async function pushToAmazon(marketplace: string, items: AmazonPushItem[]): Promise<AmazonPushReply> {
+  let reply: AmazonPushReply
+  try {
+    const response = await apiFetch('/api/amazon/push', {
+      method: 'POST',
+      body: JSON.stringify({ marketplace, items }),
+    })
+    const payload = (await response.json().catch(() => null)) as AmazonReplyPayload | null
+    if (!response.ok) {
+      const failure = await readApiError(response)
+      return { ok: false, issues: [], error: payload?.error ?? failure.message }
+    }
+    reply = normalise(payload, 'Amazon did not accept the feed.')
+  } catch {
+    return { ok: false, issues: [], error: 'The push request could not reach the server.' }
+  }
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (!reply.ok || !reply.feedId) return reply
+    if (reply.processingStatus !== 'IN_QUEUE' && reply.processingStatus !== 'IN_PROGRESS') return reply
+    await new Promise(resolve => setTimeout(resolve, 4000))
+    const polled = await amazonFeedStatus(marketplace, reply.feedId)
+    if (polled.ok) reply = { ...polled, feedId: reply.feedId }
+  }
+  return reply
+}
+
+/** The processing report for a feed this account submitted. */
+export async function amazonFeedStatus(marketplace: string, feedId: string): Promise<AmazonPushReply> {
+  try {
+    const response = await apiFetch(`/api/amazon/feed?marketplace=${encodeURIComponent(marketplace)}&feedId=${encodeURIComponent(feedId)}`)
+    const payload = (await response.json().catch(() => null)) as AmazonReplyPayload | null
+    if (!response.ok) {
+      const failure = await readApiError(response)
+      return { ok: false, issues: [], error: payload?.error ?? failure.message }
+    }
+    return normalise(payload, 'Amazon did not return the feed status.')
+  } catch {
+    return { ok: false, issues: [], error: 'The feed status could not reach the server.' }
+  }
+}
+
 /**
  * A demo-mode selling partner id for the authorized store. It is prefixed so it
  * can never be mistaken for a real Amazon Seller ID.

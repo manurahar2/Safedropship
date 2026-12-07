@@ -13,6 +13,7 @@ import { applyPricing, listingFor, minProfitOf, usePricingRule } from './pricing
 import { appUrlFor, supplierProductUrl } from './logins'
 import { fetchSupplierUrl, useLiveFeed } from './live'
 import { pushToShopify } from './shopify'
+import { pushToAmazon } from './amazon'
 import { csvSlug, draftsFromCsv, downloadCsv, flatFileRows, parseCsv, FLAT_FILE_LABEL, type FlatFileTarget } from './csv'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import SupplierCatalogue from './SupplierCatalogue'
@@ -173,6 +174,61 @@ export function ImportListView() {
       setSelected(current => current.filter(id => !ids.includes(id)))
       setPicker(null)
       setEditorErrors([])
+    }
+
+    /* Amazon publishes through the SP-API feed route: the seller's token stays on
+       the server, and Amazon's own processing report says per SKU what happened. */
+    if (store.platformId.startsWith('amazon-')) {
+      if (!store.oauth) {
+        notify(`Push blocked · connect ${storeName} with Amazon first, then push again.`)
+        return false
+      }
+      const marketplace = (store.marketplace ?? store.platformId.slice('amazon-'.length)).toLowerCase()
+      const skuOf = (item: ImportedProduct) => (item.sku?.trim() || item.id).slice(0, 40)
+      setPushing(true)
+      try {
+        const reply = await pushToAmazon(marketplace, items.map(item => ({
+          id: item.id,
+          sku: skuOf(item),
+          title: item.title,
+          description: (item.description ?? '').trim() || defaultDescription(item),
+          price: item.retail,
+          quantity: 1,
+        })))
+        if (!reply.ok) {
+          notify(`Push failed · ${reply.error ?? 'Amazon did not accept the feed.'}`)
+          return false
+        }
+
+        const failedSkus = new Set(
+          reply.issues
+            .filter(issue => (issue.severity ?? 'ERROR').toUpperCase() !== 'WARNING' && issue.sku)
+            .map(issue => String(issue.sku)),
+        )
+        const firstIssue = reply.issues[0]?.message
+        if (reply.processingStatus !== 'DONE') {
+          finish()
+          notify(`Amazon received ${items.length} product${items.length === 1 ? '' : 's'} · feed ${reply.feedId} is ${reply.processingStatus ?? 'queued'} — check Store Products in a moment`)
+          return true
+        }
+
+        const pushedIds = new Set(items.filter(item => !failedSkus.has(skuOf(item))).map(item => item.id))
+        const pushedAt = new Date().toISOString()
+        setImported(current => current.map(item => (
+          pushedIds.has(item.id)
+            ? { ...item, store: storeName, push: { store: storeName, platformId: store.platformId, pushedAt } }
+            : item
+        )))
+        finish()
+        if (pushedIds.size > 0) {
+          notify(`${pushedIds.size} product${pushedIds.size === 1 ? '' : 's'} live on ${storeName}${failedSkus.size > 0 ? ` · ${failedSkus.size} rejected${firstIssue ? `: ${firstIssue}` : ''}` : ''}`)
+        } else {
+          notify(`Push failed · Amazon rejected every product${firstIssue ? `: ${firstIssue}` : ''}`)
+        }
+        return pushedIds.size > 0
+      } finally {
+        setPushing(false)
+      }
     }
 
     if (store.platformId !== 'shopify') {

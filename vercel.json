@@ -5,7 +5,7 @@
     "api/search-products.ts": { "maxDuration": 30 },
     "api/discover-products.ts": { "maxDuration": 30 },
     "api/import-url.ts": { "maxDuration": 30 },
-    "api/amazon.ts": { "maxDuration": 30 }
+    "api/amazon.ts": { "maxDuration": 60 }
   },
   "rewrites": [
     { "source": "/api/admin/:route", "destination": "/api/admin?route=:route" },
