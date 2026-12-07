@@ -6,11 +6,17 @@ import MarketingSections from './auth/MarketingSections'
 import SiteFooter from './auth/SiteFooter'
 
 /**
- * The hero photograph: a bright product flat-lay, not the warehouse shelf shot —
- * the boxes read as a logistics brochure, while the point of the page is the
- * catalogue a seller gets to shop.
+ * The hero photograph: a bright product flat-lay — sneakers, folded clothing,
+ * sunglasses, a leather bag, a watch and the brand's own labelled parcel. It is
+ * shown as a photograph in its own frame, not faded into the background, so the
+ * catalogue is actually visible on every screen.
  */
 const HERO_IMAGE = '/media/hero-products.jpg'
+const HERO_ALT =
+  'White sneakers, folded clothing, sunglasses, a leather handbag, a watch and two SafeDropship parcels on a cream studio background'
+
+/** A warm-to-violet ring around the photo: the colourful accent on the page. */
+const HERO_RING = 'linear-gradient(120deg,#F4511E 0%,#EC4899 46%,#7C3AED 100%)'
 
 export function GoogleMark() {
   return (
@@ -53,26 +59,23 @@ export default function AuthShell({ variant, headline, blurb, stats = DEFAULT_ST
     <div id="top" className="min-h-dvh bg-white text-[#12161C]">
       <SiteHeader variant={variant} />
 
-      <section className="relative overflow-hidden bg-[#FFF8F4]">
-        <img
-          src={HERO_IMAGE}
-          alt=""
+      <section
+        className="relative overflow-hidden"
+        style={{ background: 'linear-gradient(180deg,#FFF8F4 0%,#FFF3EC 52%,#FFFFFF 100%)' }}
+      >
+        {/* The colourful wash the accent ring is picked from. */}
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-center lg:block"
-          style={{
-            maskImage: 'linear-gradient(90deg, transparent 0%, #000 30%)',
-            WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 30%)',
-          }}
+          className="pointer-events-none absolute -right-32 -top-32 hidden h-[520px] w-[520px] rounded-full blur-3xl lg:block"
+          style={{ background: 'radial-gradient(circle,rgba(244,81,30,.30) 0%,rgba(236,72,153,.20) 45%,rgba(124,58,237,0) 72%)' }}
         />
         <div
-          className="pointer-events-none absolute inset-0 hidden lg:block"
-          style={{
-            background:
-              'linear-gradient(90deg, #FFF8F4 0%, #FFF8F4 34%, rgba(255,248,244,.72) 50%, rgba(255,248,244,.16) 72%, rgba(255,248,244,0) 100%)',
-          }}
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-40 -left-24 hidden h-[420px] w-[420px] rounded-full blur-3xl lg:block"
+          style={{ background: 'radial-gradient(circle,rgba(124,58,237,.16) 0%,rgba(255,248,244,0) 70%)' }}
         />
 
-        <div className="relative mx-auto grid max-w-[1200px] gap-8 px-5 py-8 sm:px-6 lg:grid-cols-[1.04fr_.96fr] lg:items-center lg:gap-12 lg:py-14">
+        <div className="relative mx-auto grid max-w-[1200px] gap-8 px-5 py-8 sm:px-6 lg:grid-cols-[1.02fr_.98fr] lg:items-start lg:gap-12 lg:py-14">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-[#F6C3AE] bg-white/80 px-3 py-1 text-[11.5px] font-bold text-[#B33C14]">
               Free to join — pay only when you order
@@ -108,7 +111,34 @@ export default function AuthShell({ variant, headline, blurb, stats = DEFAULT_ST
             </div>
           </div>
 
-          <div>
+          <div className="space-y-4">
+            {/* The photo keeps its own frame: nothing is faded over it, so the
+                products and the SafeDropship parcel read clearly. */}
+            <figure
+              className="relative w-full overflow-hidden rounded-[22px] p-[3px] shadow-[0_26px_64px_-28px_rgba(16,24,40,.5)]"
+              style={{ backgroundImage: HERO_RING }}
+            >
+              <img
+                src={HERO_IMAGE}
+                alt={HERO_ALT}
+                width={1392}
+                height={752}
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
+                className="aspect-[16/9] w-full rounded-[19px] object-cover object-center"
+              />
+              <figcaption className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/92 px-2.5 py-1 text-[10.5px] font-extrabold text-[#12161C] shadow-sm backdrop-blur">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: PRIMARY }} />
+                  Packed &amp; labelled SafeDropship
+                </span>
+                <span className="rounded-full bg-[#12161C]/78 px-2.5 py-1 text-[10.5px] font-bold text-white backdrop-blur">
+                  Blind-safe · no supplier invoice
+                </span>
+              </figcaption>
+            </figure>
+
             <div className="mx-auto w-full max-w-[430px] rounded-2xl border border-[#EAECEF] bg-white p-6 shadow-[0_24px_60px_-28px_rgba(16,24,40,.45)] sm:p-7">
               {children}
             </div>
