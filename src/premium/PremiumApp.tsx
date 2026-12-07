@@ -15,6 +15,7 @@ import { useStore } from '../data/useStore'
 import TopBar from './TopBar'
 import CategoryStrip from './CategoryStrip'
 import SideNav from './SideNav'
+import { viewLabel } from './viewLabels'
 import Footer from './Footer'
 import SearchView from './SearchView'
 import BackdropVideo from '../components/BackdropVideo'
@@ -321,7 +322,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
               {/* One section failing must never blank the shell: it asks to be retried
                   while the sidebar and header stay usable. Keyed by view, so opening
                   another section clears the error. */}
-              <AppErrorBoundary key={view} compact label={`“${view}”`}>
+              <AppErrorBoundary key={view} compact label={viewLabel(view)}>
                 <Suspense fallback={<SectionSkeleton />}>{renderView()}</Suspense>
               </AppErrorBoundary>
               {view === 'home' && (
