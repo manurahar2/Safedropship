@@ -416,7 +416,7 @@ export default function SearchView() {
           {lite && (
             <span
               className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500"
-              title="Save-Data or a slow link: the background video is off, animations are reduced and product photos are 240px thumbnails"
+              title="Lite mode: the background video is off, animations are reduced and product photos are 240px thumbnails. Turn it off with Data saver in the top bar."
             >
               Lite mode · data saver
             </span>

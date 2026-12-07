@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bell, Camera, Check, ChevronDown, Copy, Globe2, HelpCircle, History, LayoutDashboard,
+  Bell, Camera, Check, ChevronDown, Copy, Gauge, Globe2, HelpCircle, History, LayoutDashboard,
   Loader2, Lock, LogOut, Menu, PanelLeftClose, Palette, Search, Sparkles,
   Truck, Unlock, Wallet, X, type LucideIcon,
 } from 'lucide-react'
@@ -14,6 +14,7 @@ import SupplierChips from './SupplierChips'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored, type ImportedProduct } from './store'
 import { useStoreConnections } from './storeConnections'
+import { setDataSaverPref, useDataSaverPref, useLiteMode } from './network'
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -142,6 +143,7 @@ export default function TopBar({ onToggleSidebar, rail }: { onToggleSidebar: () 
 
           {/* Utility controls */}
           <div className="ml-auto flex min-w-0 items-center gap-1">
+          <DataSaverToggle />
           <ThemeBadge />
 
           {user ? (
@@ -227,6 +229,41 @@ function MenuButton({ label, open, onToggle, children }: { label: string; open: 
       className={`flex items-center gap-1.5 rounded-lg px-2 py-2 transition hover:bg-white/10 ${open ? 'bg-white/15' : ''}`}
     >
       {children}
+    </button>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Data saver switch                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The manual override for lite mode. Green dot means the shell is already
+ * running cheap — video off, reduced animation, 240px photos — whether the
+ * connection asked for it or the seller did; pressing it flips that answer and
+ * remembers it, so a fast link can still save data and a wrong estimate can be
+ * overruled. Pressing it again from "auto" stores the opposite choice.
+ */
+function DataSaverToggle() {
+  const pref = useDataSaverPref()
+  const lite = useLiteMode()
+  const forced = pref !== 'auto'
+  const hint = lite
+    ? 'Data saver is on: background video off, animations reduced, product photos are 240px thumbnails. Click to turn it off.'
+    : 'Data saver is off: full photos, video and animation. Click to use less data.'
+  return (
+    <button
+      onClick={() => setDataSaverPref(lite ? 'off' : 'on')}
+      onDoubleClick={() => setDataSaverPref('auto')}
+      aria-pressed={lite}
+      aria-label={`Data saver ${lite ? 'on' : 'off'}`}
+      title={forced ? `${hint} (Your choice — double-click to follow the connection again.)` : hint}
+      className={`flex items-center gap-1.5 rounded-lg px-2 py-2 text-[10px] font-bold transition hover:bg-white/10 ${lite ? 'bg-white/20' : ''}`}
+    >
+      <Gauge className="h-4 w-4" />
+      <span className="hidden md:block">Data saver</span>
+      <span className={`h-1.5 w-1.5 rounded-full ${lite ? 'bg-emerald-300' : 'bg-white/40'}`} aria-hidden />
+      <span className="sr-only">{lite ? 'on' : 'off'}</span>
     </button>
   )
 }
