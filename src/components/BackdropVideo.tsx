@@ -2,24 +2,38 @@ import { useEffect, useRef, useState } from 'react'
 import { useLiteMode } from '../premium/network'
 
 /**
- * Full-screen live backdrop for the login/landing page and the dashboard.
+ * Full-screen live backdrop, one clip per surface — the login page and the
+ * dashboard never share footage, because they are saying two different things.
  *
- * Two royalty-free Pexels clips of young founders working on laptops in a modern
- * cafe; the second is only used if the first cannot be fetched. The clip is never
- * part of the critical path: lite mode (Save-Data, 2G/3G, reduced data) and
- * `prefers-reduced-motion` skip it entirely, and everywhere else it starts a
- * moment after the page has painted, so it cannot hold up a search or a route.
- * A warm gradient sits underneath, so the page never flashes blank.
+ *  - `login` (the landing page and its sign-in dialog): two founders working on
+ *    laptops in a calm café. It sells the workspace before the account exists.
+ *  - `dashboard`: two sellers at a café table with a laptop who clap and cheer
+ *    each other when an order lands. It is the moment the seller is working for.
+ *
+ * Each entry lists a fallback clip, used only when the first cannot be fetched.
+ * The clip is never part of the critical path: lite mode (Save-Data, 2G/3G,
+ * reduced data) and `prefers-reduced-motion` skip it entirely, and everywhere
+ * else it starts a moment after the page has painted, so it cannot hold up a
+ * search or a route. A warm gradient sits underneath, so the page never flashes
+ * blank.
  */
-const SOURCES = [
-  'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
-  'https://videos.pexels.com/video-files/5387351/5387351-hd_1280_720_30fps.mp4',
-]
+export type BackdropVariant = 'login' | 'dashboard'
+
+const CLIPS: Record<BackdropVariant, string[]> = {
+  login: [
+    'https://videos.pexels.com/video-files/6684087/6684087-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
+  ],
+  dashboard: [
+    'https://videos.pexels.com/video-files/7691599/7691599-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6913283/6913283-hd_1280_720_25fps.mp4',
+  ],
+}
 
 /** Let the page, its fonts and any first search start before the video does. */
 const START_AFTER = 1200
 
-export default function BackdropVideo({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
+export default function BackdropVideo({ tone = 'dark', variant = 'login' }: { tone?: 'dark' | 'light'; variant?: BackdropVariant }) {
   const video = useRef<HTMLVideoElement | null>(null)
   const lite = useLiteMode()
   const [started, setStarted] = useState(false)
@@ -36,7 +50,7 @@ export default function BackdropVideo({ tone = 'dark' }: { tone?: 'dark' | 'ligh
     if (reduced) return
     const timer = window.setTimeout(() => setStarted(true), START_AFTER)
     return () => window.clearTimeout(timer)
-  }, [lite])
+  }, [lite, variant])
 
   const show = started && !lite && !failed
 
@@ -56,9 +70,10 @@ export default function BackdropVideo({ tone = 'dark' }: { tone?: 'dark' | 'ligh
   }, [show])
 
   return (
-    <div className={`sd-backdrop sd-backdrop-${tone}`} aria-hidden="true">
+    <div className={`sd-backdrop sd-backdrop-${tone}`} aria-hidden="true" data-backdrop={variant}>
       {show && (
         <video
+          key={variant}
           ref={video}
           autoPlay
           muted
@@ -70,7 +85,7 @@ export default function BackdropVideo({ tone = 'dark' }: { tone?: 'dark' | 'ligh
           tabIndex={-1}
           onError={() => setFailed(true)}
         >
-          {SOURCES.map(source => <source key={source} src={source} type="video/mp4" />)}
+          {CLIPS[variant].map(source => <source key={source} src={source} type="video/mp4" />)}
         </video>
       )}
       <div className="sd-backdrop-glass" />

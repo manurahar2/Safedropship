@@ -284,7 +284,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
       openProduct, openAppStore, openStoreCenter, openInfo, theme,
       user, setUser: setSessionUser, openAuth,
     }}>
-      <BackdropVideo tone="light" />
+      <BackdropVideo tone="light" variant="dashboard" />
       <div className="sd-shell sd-shell-on-video flex h-dvh flex-col overflow-hidden">
         <TopBar onToggleSidebar={toggleSidebar} rail={rail} />
         <CategoryStrip />

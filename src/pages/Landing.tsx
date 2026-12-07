@@ -127,7 +127,7 @@ export default function Landing() {
 
   return (
     <div className="relative min-h-screen text-white">
-      <BackdropVideo tone="dark" />
+      <BackdropVideo tone="dark" variant="login" />
       {authModal && <AuthModal initialRole={authModal.role} initialMode={authModal.mode} nextPath={nextPath} onClose={() => setAuthModal(null)} />}
       <LegalModal kind={legalKind as any} onClose={() => setLegalKind(null)} />
       <OfferRibbon />

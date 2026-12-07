@@ -23,6 +23,7 @@ import {
   parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
   type LiveRow, type LiveSupplierName,
 } from '../../api/_liveParse'
+import { rankRows } from './relevance'
 
 export type { LiveSupplierName }
 
@@ -31,7 +32,7 @@ const CACHE_KEY = `${KEYS.settings}.liveSearch`
 const TTL_SEARCH = 15 * 60 * 1000
 const TTL_TRENDING = 60 * 60 * 1000
 /* Bumped whenever the parsers change, so an old snapshot is never replayed. */
-const CACHE_VERSION = 15
+const CACHE_VERSION = 16
 const PLACEHOLDER = '/products/packaging-open.jpg'
 /** AliExpress pages the browser fallback reads; the reader's per-minute cap makes
  *  more than a few pointless. The proxy reads its own pages. */
@@ -246,6 +247,29 @@ export function toTrendProduct(row: Row): TrendProduct {
   }
 }
 
+/* ------------------------------------------------------------- relevance */
+
+/**
+ * A keyword search keeps only the rows that belong to the keyword. A supplier
+ * keyword page also lists sponsored rows and “you may also like” rows, and those
+ * are what used to fill the grid with socks and cups beside a jeans search.
+ * Browsing (no keyword) is left exactly as the suppliers returned it.
+ */
+const relevantRows = (rows: Row[], keyword: string) => (keyword.trim() ? rankRows(rows, keyword) : rows)
+
+/**
+ * A supplier chip counts what the grid can actually show, so a chip never
+ * promises rows that the relevance filter dropped.
+ */
+function alignStatuses(statuses: LiveStatus[], items: TrendProduct[]): LiveStatus[] {
+  return statuses.map(status => {
+    const count = items.filter(item => item.supplier === status.supplier).length
+    return count > 0
+      ? { ...status, count }
+      : { ...status, count: 0, ok: false, message: 'no live match for that keyword' }
+  })
+}
+
 /* ---------------------------------------------------------------- search */
 
 const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))
@@ -416,15 +440,21 @@ async function readThroughProxy(
         ?? (response.status === 401 ? 'sign in to use the server proxy' : `no reply from /api/live-search (${response.status})`)
       return { result: null, note: reason }
     }
-    const items = (payload.items ?? []).map(row => toTrendProduct(row as Row))
+    const rows = relevantRows((payload.items ?? []) as Row[], keyword)
+    const items = rows.map(row => toTrendProduct(row))
     if (items.length === 0) {
-      return { result: null, note: payload.statuses?.find(status => status.message)?.message ?? 'the supplier pages returned no products' }
+      return {
+        result: null,
+        note: (payload.items?.length ?? 0) > 0
+          ? `the suppliers returned ${payload.items?.length} rows but none for “${keyword}”`
+          : payload.statuses?.find(status => status.message)?.message ?? 'the supplier pages returned no products',
+      }
     }
     const cachedAt = typeof payload.cachedAt === 'number' ? payload.cachedAt : 0
     return {
       result: {
         items,
-        statuses: payload.statuses ?? [],
+        statuses: alignStatuses(payload.statuses ?? [], items),
         fetchedAt: cachedAt || Date.now(),
         source: 'server',
         pagesRead: payload.pagesRead ?? 0,
@@ -480,12 +510,15 @@ async function readThroughProxyStream(
       if (!payload || payload.ok === false || !payload.items?.length) {
         return { result: null, note: payload?.error ?? 'the supplier pages returned no products' }
       }
-      const items = payload.items.map(row => toTrendProduct(row as Row))
+      const items = relevantRows(payload.items as Row[], keyword).map(row => toTrendProduct(row))
+      if (items.length === 0) {
+        return { result: null, note: keyword ? `no “${keyword}” listing in that reply` : 'the supplier pages returned no products' }
+      }
       onPartial(items, supplier)
       return {
         result: {
           items,
-          statuses: payload.statuses ?? [],
+          statuses: alignStatuses(payload.statuses ?? [], items),
           fetchedAt: payload.cachedAt || Date.now(),
           source: 'server',
           pagesRead: payload.pagesRead ?? 0,
@@ -518,7 +551,7 @@ async function readThroughProxyStream(
         }
         if (event.type === 'rows' && event.rows?.length) {
           const fresh: TrendProduct[] = []
-          for (const row of event.rows) {
+          for (const row of relevantRows(event.rows, keyword)) {
             const product = toTrendProduct(row)
             if (seen.has(product.id)) continue
             seen.add(product.id)
@@ -526,10 +559,10 @@ async function readThroughProxyStream(
           }
           if (fresh.length > 0) onPartial(fresh, event.supplier ?? supplier)
         } else if (event.type === 'done' && event.items) {
-          const items = event.items.map(row => toTrendProduct(row))
+          const items = relevantRows(event.items, keyword).map(row => toTrendProduct(row))
           final = {
             items,
-            statuses: event.statuses ?? [],
+            statuses: alignStatuses(event.statuses ?? [], items),
             fetchedAt: event.cachedAt || Date.now(),
             source: 'server',
             pagesRead: event.pagesRead ?? 0,
@@ -599,7 +632,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const emitted = new Set<string>()
   const emitFresh = () => {
     if (!options.onPartial) return
-    const fresh = dedupeRows(readings.flatMap(reading => reading.rows))
+    const fresh = relevantRows(dedupeRows(readings.flatMap(reading => reading.rows)), keyword)
       .map(toTrendProduct)
       .filter(item => !emitted.has(item.id))
     if (fresh.length === 0) return
@@ -684,6 +717,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
           supplier,
         } as Row]
       }).slice(0, 24))
+      rows = relevantRows(rows, keyword)
     } catch {
       /* Keep the empty result rather than hiding why nothing was read. */
     }
@@ -694,7 +728,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const scoped = supplier !== 'all' && (HYDRATE_ORDER as string[]).includes(supplier)
     ? supplier as LiveSupplierName
     : undefined
-  rows = await hydrateIndexRows(rows, options.signal, scoped)
+  rows = relevantRows(await hydrateIndexRows(rows, options.signal, scoped), keyword)
 
   const items = rows.map(toTrendProduct)
   const pagesRead = readings.filter(reading => reading.rows.length > 0).length
@@ -758,7 +792,7 @@ async function warmGuestRead(
         warmReads.set(key, { at: Date.now(), rows })
         /* Keep only the newest keywords: a warm read is a hint, not a store. */
         for (const old of [...warmReads.keys()].slice(0, Math.max(0, warmReads.size - WARM_KEEP))) warmReads.delete(old)
-        emit(rows.map(toTrendProduct))
+        emit(relevantRows(rows, keyword).map(toTrendProduct))
       }
       return rows
     })
