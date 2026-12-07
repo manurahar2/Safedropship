@@ -13,7 +13,7 @@
  *   4. getFeed / getFeedDocument → the processing report, per SKU
  */
 
-import { fetchWithTimeout } from './_http'
+import { fetchWithTimeout } from './_http.js'
 
 export const MARKETPLACES: Record<
   string,

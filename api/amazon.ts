@@ -12,14 +12,14 @@
  *  feed       — GET ?marketplace&feedId → that feed's processing report
  */
 
-import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { signState, verifyState } from './_state'
-import { firestoreAdminConfigured, getDocument, writeUserDocument } from './_firestore'
+import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { signState, verifyState } from './_state.js'
+import { firestoreAdminConfigured, getDocument, writeUserDocument } from './_firestore.js'
 import {
   appId, feedStatus, lwaAccessToken, lwaClientId, lwaClientSecret, MARKETPLACES, marketplaceOf,
   submitListingsFeed, type AmazonPushInput,
-} from './_amazon'
+} from './_amazon.js'
 
 /**
  * POST /api/amazon/connect

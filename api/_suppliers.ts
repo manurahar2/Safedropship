@@ -12,7 +12,7 @@
  */
 
 import { createHmac } from 'node:crypto'
-import { fetchWithTimeout } from './_http'
+import { fetchWithTimeout } from './_http.js'
 
 export type SupplierId = 'aliexpress' | '1688' | 'cj' | 'alibaba' | 'dsers'
 

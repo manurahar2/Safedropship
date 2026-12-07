@@ -8,8 +8,8 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { fetchWithTimeout } from './_http'
-import { getDocument, listDocuments, setDocument } from './_firestore'
+import { fetchWithTimeout } from './_http.js'
+import { getDocument, listDocuments, setDocument } from './_firestore.js'
 
 export const shopifyKey = () => process.env.SHOPIFY_API_KEY?.trim() ?? ''
 export const shopifySecret = () => process.env.SHOPIFY_API_SECRET?.trim() ?? ''

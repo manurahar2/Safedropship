@@ -14,14 +14,14 @@
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { fetchWithTimeout, readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { projectId, writeUserDocument } from './_firestore'
+import { fetchWithTimeout, readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { projectId, writeUserDocument } from './_firestore.js'
 import {
   forgetShopConnection, normalizeShop, readShopConnection, shopConnections,
   shopDocumentId, shopifyGraphql, shopifyKey, shopifyScopes, shopifySecret,
   signShopState, verifyShopState,
-} from './_shopify'
+} from './_shopify.js'
 
 /**
  * POST /api/shopify/connect

@@ -7,9 +7,9 @@
  * a supplier has no keys the app falls back to its verified catalogue.
  */
 
-import { send, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { searchSupplier, type SourcedProduct, type SupplierId } from './_suppliers'
+import { send, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { searchSupplier, type SourcedProduct, type SupplierId } from './_suppliers.js'
 
 type Tab = 'high-demanding' | 'top-trending' | 'top-rated'
 

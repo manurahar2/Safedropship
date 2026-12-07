@@ -1,0 +1,72 @@
+/**
+ * GET /api/discover-products?tab=high-demanding|top-trending|top-rated
+ *
+ * Signed-in only. Runs a small set of category queries against every supplier
+ * adapter using the deployment's own credentials, then keeps only rows that fit
+ * the tab and returns them cheapest-first. Nothing here needs a customer key; when
+ * a supplier has no keys the app falls back to its verified catalogue.
+ */
+import { send } from './_http';
+import { requireUser } from './_auth';
+import { searchSupplier } from './_suppliers';
+const TABS = ['high-demanding', 'top-trending', 'top-rated'];
+const QUERIES = {
+    'high-demanding': ['phone accessories', 'kitchen gadget'],
+    'top-trending': ['viral tiktok gadget', 'portable blender'],
+    'top-rated': ['wireless earbuds', 'led strip light'],
+};
+const SUPPLIERS = ['cj', 'aliexpress', 'alibaba', '1688', 'dsers'];
+const total = (item) => Math.round((item.price + item.shipping) * 100) / 100;
+/** Published sold/listed counts, normalised to a 0-100 demand index. */
+export function demandScore(item) {
+    const raw = item.sold ?? '';
+    const match = raw.match(/([\d,.]+)\s*(k|m)?/i);
+    if (!match)
+        return null;
+    const base = Number(match[1].replace(/,/g, ''));
+    if (!Number.isFinite(base))
+        return null;
+    const multiplier = /k/i.test(match[2] ?? '') ? 1000 : /m/i.test(match[2] ?? '') ? 1_000_000 : 1;
+    const value = base * multiplier;
+    return Math.max(1, Math.min(100, Math.round(Math.log10(value + 1) * 25)));
+}
+export default async function handler(req, res) {
+    if (req.method !== 'GET') {
+        send(res, 405, { ok: false, error: 'Use GET.' });
+        return;
+    }
+    if (!(await requireUser(req, res)))
+        return;
+    const requested = String(req.query?.tab ?? '').trim();
+    const tab = TABS.includes(requested) ? requested : 'high-demanding';
+    const queries = QUERIES[tab];
+    const tasks = [];
+    for (const query of queries) {
+        for (const supplier of SUPPLIERS) {
+            tasks.push(searchSupplier(supplier, query).then(outcome => outcome.results).catch(() => []));
+        }
+    }
+    const batches = await Promise.all(tasks);
+    const seen = new Set();
+    const merged = [];
+    for (const item of batches.flat()) {
+        const key = `${item.supplier}:${item.id}`;
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        const score = demandScore(item);
+        if (tab === 'top-rated' && (item.rating ?? 0) < 4.7)
+            continue;
+        if (tab === 'high-demanding' && (score ?? 0) < 40)
+            continue;
+        merged.push({ ...item, demandIndex: score, priceTotal: total(item) });
+    }
+    merged.sort((a, b) => a.priceTotal - b.priceTotal);
+    send(res, 200, {
+        ok: true,
+        tab,
+        results: merged.slice(0, 48),
+        total: merged.length,
+        cheapest: merged[0]?.priceTotal ?? null,
+    });
+}

@@ -9,8 +9,8 @@
  * variants. No API key is needed for this path.
  */
 
-import { send, readBody, parseHttpUrl, fetchWithTimeout, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
+import { send, readBody, parseHttpUrl, fetchWithTimeout, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
 
 type Body = { url?: string }
 

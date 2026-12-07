@@ -13,15 +13,15 @@
  * catalogue status, so the customer sees which suppliers were scanned.
  */
 
-import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { listDocuments } from './_firestore'
-import { appMeta } from './_supplierApps'
+import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { listDocuments } from './_firestore.js'
+import { appMeta } from './_supplierApps.js'
 import {
   SUPPLIERS, searchSupplier,
   type SupplierId, type SupplierStatus, type SourcedProduct,
-} from './_suppliers'
-import { rankRows } from '../src/premium/relevance'
+} from './_suppliers.js'
+import { rankRows } from '../src/premium/relevance.js'
 
 type Body = {
   q?: string

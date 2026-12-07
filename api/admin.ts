@@ -7,12 +7,12 @@
  * verified-owner gate (`requireAdmin`) it had when it was its own function.
  */
 
-import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http'
-import { isAdminEmail, requireAdmin } from './_auth'
+import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http.js'
+import { isAdminEmail, requireAdmin } from './_auth.js'
 import {
   createDocument, firestoreAdminConfigured, getDocument, identityToken,
   listDocuments, projectId, setDocument,
-} from './_firestore'
+} from './_firestore.js'
 
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' ? value : typeof value === 'number' ? String(value) : fallback

@@ -10,9 +10,9 @@
  */
 
 import { createHmac } from 'node:crypto'
-import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { setDocument } from './_firestore'
+import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { setDocument } from './_firestore.js'
 
 type Plan = 'trial' | 'starter' | 'pro'
 

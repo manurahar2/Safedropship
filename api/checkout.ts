@@ -7,9 +7,9 @@
  * pretends a payment was taken.
  */
 
-import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { signGrant } from './subscription'
+import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { signGrant } from './subscription.js'
 
 type Body = { plan?: string; provider?: string }
 

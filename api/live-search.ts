@@ -19,10 +19,10 @@
  * anonymous caller.
  */
 
-import { send, readBody, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
-import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse'
-import { runLiveSearch, runLiveSearchStream } from './_liveSearch'
+import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
+import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
+import { runLiveSearch, runLiveSearchStream } from './_liveSearch.js'
 
 type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean }
 

@@ -15,12 +15,12 @@
  * the account label.
  */
 
-import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http'
-import { requireUser } from './_auth'
+import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from './_http.js'
+import { requireUser } from './_auth.js'
 import {
   appMeta, callbackUrl, oauthCredentials, saveAuthorizedApp, signSupplierState,
   supplierApp, verifySupplierState,
-} from './_supplierApps'
+} from './_supplierApps.js'
 
 /**
  * GET /api/suppliers/oauth/start?supplier=<id>&origin=<app origin>

@@ -17,13 +17,13 @@
  * a supplier that cannot be read reports why instead of filling the list.
  */
 
-import { fetchWithTimeout } from './_http'
-import { cacheKeyFor, readCached, TTL_SEARCH, TTL_TRENDING, writeCached } from './_liveCache'
+import { fetchWithTimeout } from './_http.js'
+import { cacheKeyFor, readCached, TTL_SEARCH, TTL_TRENDING, writeCached } from './_liveCache.js'
 import {
   dedupeRows, FALLBACK_INDEX_ROUTES, hydrateRow, hydrationTargets, INDEX_ROUTES, indexRowTitle, parseProductDetail,
   parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
   type IndexEntry, type IndexRoute, type LiveRow, type LiveSupplierName,
-} from './_liveParse'
+} from './_liveParse.js'
 
 const READER = 'https://r.jina.ai/'
 /** Deployments with a reader key get a far higher read allowance; without one the

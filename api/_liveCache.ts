@@ -12,8 +12,8 @@
  * instance together.
  */
 
-import { firestoreAdminConfigured, getDocument, setDocument } from './_firestore'
-import type { LiveRow, LiveSupplierName } from './_liveParse'
+import { firestoreAdminConfigured, getDocument, setDocument } from './_firestore.js'
+import type { LiveRow, LiveSupplierName } from './_liveParse.js'
 
 export const TTL_SEARCH = 20 * 60_000
 export const TTL_TRENDING = 60 * 60_000
