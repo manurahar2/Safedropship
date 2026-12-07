@@ -23,6 +23,7 @@ import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
 import { requireUser } from './_auth.js'
 import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
 import { runLiveSearch, runLiveSearchStream } from './_liveSearch.js'
+import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
 
 type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean }
 
@@ -37,7 +38,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     send(res, 405, { ok: false, error: 'Use POST or GET.' })
     return
   }
-  if (!(await requireUser(req, res))) return
+  const user = await requireUser(req, res)
+  if (!user) return
 
   const body = req.method === 'GET' ? ({} as Body) : (readBody<Body>(req) ?? {})
   const query = String(body.q ?? (typeof req.query?.q === 'string' ? req.query.q : '') ?? '').trim()
@@ -49,6 +51,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (!trending && query.length < 2) {
     send(res, 400, { ok: false, error: 'Enter at least two characters to search.' })
     return
+  }
+
+  /* One account must not spend the reader allowance every seller shares. A
+     keyword the shared cache holds is exempt: it answers without a supplier read,
+     so the fast repeat search never waits on the budget. */
+  if (!(await isCachedKeyword(options))) {
+    const quota = await takeSearch(user.uid)
+    if (!quota.allowed) {
+      res.setHeader('Retry-After', String(quota.retryAfterSeconds))
+      send(res, 429, {
+        ok: false,
+        error: quotaMessage(quota),
+        rateLimited: true,
+        retryAfterSeconds: quota.retryAfterSeconds,
+        limit: quota.limit,
+      })
+      return
+    }
   }
 
   /* A runtime without writable responses gets the whole payload at once. */

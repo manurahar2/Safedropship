@@ -27,6 +27,7 @@ import {
   type LiveSupplierId, type SupplierId, type SupplierStatus, type SourcedProduct,
 } from './_suppliers.js'
 import { runLiveSearch } from './_liveSearch.js'
+import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
 import { LIVE_SUPPLIER_NAMES, type LiveRow, type LiveSupplierName } from './_liveParse.js'
 import { rankRows } from '../src/premium/relevance.js'
 
@@ -188,10 +189,34 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   ).filter((name): name is LiveSupplierName => Boolean(name))
 
   if (results.length === 0 && liveNames.length > 0) {
-    const live = await runLiveSearch({
+    /* The page-reading fallback is what spends the deployment's reader allowance,
+       so the per-user budget is charged here rather than for the adapter calls
+       (which use the deployment's own API keys). A cached keyword answers without
+       a read and is exempt, exactly as on /api/live-search. */
+    const liveOptions = {
       q: query,
-      supplier: liveNames.length === 1 ? liveNames[0] : 'all',
-    }).catch(() => null)
+      supplier: liveNames.length === 1 ? liveNames[0] : ('all' as const),
+    }
+    if (!(await isCachedKeyword(liveOptions))) {
+      const quota = await takeSearch(user.uid)
+      if (!quota.allowed) {
+        res.setHeader('Retry-After', String(quota.retryAfterSeconds))
+        send(res, 429, {
+          ok: false,
+          query,
+          installedOnly,
+          rateLimited: true,
+          error: quotaMessage(quota),
+          retryAfterSeconds: quota.retryAfterSeconds,
+          limit: quota.limit,
+          results: [],
+          suppliers: statuses,
+        })
+        return
+      }
+    }
+
+    const live = await runLiveSearch(liveOptions).catch(() => null)
 
     if (live) {
       const allowed = new Set<LiveSupplierName>(liveNames)
