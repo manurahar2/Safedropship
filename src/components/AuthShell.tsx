@@ -31,6 +31,8 @@ export function Brand({ light = false }: { light?: boolean }) {
 
 const DEFAULT_STATS = ['1M+ products', '10+ global warehouses', '120+ couriers']
 
+const DEFAULT_HEADLINE = <>Massive products,<br />you can source everything.</>
+
 type Props = {
   /** The promise painted over the photo panel. */
   headline?: ReactNode
@@ -68,7 +70,7 @@ export default function AuthShell({ headline, blurb, stats = DEFAULT_STATS, chil
 
           <div className="text-white">
             <h2 className="max-w-[560px] text-[40px] font-extrabold leading-[1.14] tracking-tight xl:text-[48px]">
-              {headline ?? <>Massive products,<br />you can source everything.</>}
+              {headline ?? DEFAULT_HEADLINE}
             </h2>
             <p className="mt-4 max-w-[440px] text-[14px] leading-relaxed text-white/85">
               {blurb ??
@@ -87,12 +89,34 @@ export default function AuthShell({ headline, blurb, stats = DEFAULT_STATS, chil
       </aside>
 
       {/* ---- Form panel ---- */}
-      <main className="flex min-h-dvh flex-1 flex-col bg-white px-5 py-7 sm:px-8 lg:min-h-0 lg:px-12 lg:py-9">
+      <main className="flex min-h-dvh flex-1 flex-col bg-white px-5 pb-6 pt-4 sm:px-8 lg:min-h-0 lg:px-12 lg:py-9">
+        {/* Phone: the photo panel shrinks to a hero strip, so the page still opens
+            on SafeDropship and the promise instead of a bare white form. */}
         <div className="lg:hidden">
-          <Brand />
+          <div className="relative overflow-hidden rounded-xl bg-[#0B1D3A]">
+            <img
+              src={HERO_IMAGE}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(6,13,31,.74) 0%, rgba(6,13,31,.14) 48%, rgba(6,13,31,.9) 100%)',
+              }}
+            />
+            <div className="relative flex h-[136px] flex-col justify-between px-4 py-3.5">
+              <Brand light />
+              <p className="max-w-[268px] text-[15.5px] font-extrabold leading-[1.25] tracking-tight text-white">
+                {headline ?? DEFAULT_HEADLINE}
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-1 items-center justify-center py-8 lg:py-0">
+        <div className="flex flex-1 items-center justify-center py-6 lg:py-0">
           <div className="w-full max-w-[404px]">{children}</div>
         </div>
 
