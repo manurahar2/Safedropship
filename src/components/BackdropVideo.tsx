@@ -7,8 +7,10 @@ import { useLiteMode } from '../premium/network'
  *
  *  - `login` (the landing page and its sign-in dialog): two founders working on
  *    laptops in a calm café. It sells the workspace before the account exists.
- *  - `dashboard`: two sellers at a café table with a laptop who clap and cheer
- *    each other when an order lands. It is the moment the seller is working for.
+ *  - `dashboard`: two sellers at a café table, one either side of a laptop,
+ *    who break into a delighted laugh when the order lands. Espresso menu on
+ *    the wall, coffee already on the table: unmistakably a café, not an office.
+ *    Its fallback is a café table toasting, so even the spare frame cheers.
  *
  * Each entry lists a fallback clip, used only when the first cannot be fetched.
  * The clip is never part of the critical path: lite mode (Save-Data, 2G/3G,
@@ -25,8 +27,8 @@ const CLIPS: Record<BackdropVariant, string[]> = {
     'https://videos.pexels.com/video-files/6828729/6828729-hd_1280_720_25fps.mp4',
   ],
   dashboard: [
-    'https://videos.pexels.com/video-files/7691599/7691599-hd_1280_720_25fps.mp4',
-    'https://videos.pexels.com/video-files/6913283/6913283-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/6828712/6828712-hd_1280_720_25fps.mp4',
+    'https://videos.pexels.com/video-files/8155850/8155850-hd_1280_720_25fps.mp4',
   ],
 }
 
