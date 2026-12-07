@@ -73,6 +73,10 @@ export const KEYS = {
 } as const
 
 export type CartLine = { id: string; qty: number }
+
+/** A completed push: which store it went to, the platform behind it and when. */
+export type ProductPush = { store: string; platformId: string; pushedAt: string }
+
 export type ImportedProduct = {
   id: string
   title: string
@@ -81,10 +85,20 @@ export type ImportedProduct = {
   retail: number
   supplier: string
   sku: string
+  /** Supplier shipping cost for this listing; empty means the lane estimate. */
+  shippingCost?: number
+  /** Shipping lane label kept from the supplier listing. */
+  shipMethod?: string
+  /** Supplier variations (size, colour) kept from the listing. */
+  variants?: string[]
+  /** The exact supplier page this product was imported from. */
+  url?: string
   /** Store listing copy; a push needs at least 20 characters. */
   description?: string
   /** Store chosen for the push; empty until the seller or the picker picks one. */
   store?: string
+  /** Set by a successful push — the Import List chip and Store Products read this. */
+  push?: ProductPush
   importedAt: string
 }
 

@@ -8,13 +8,15 @@
  * without touching a single component.
  */
 
+import type { WarehouseCountry } from './shipping'
+
 export type CollectionId =
   | 'regular' | 'available' | 'in-demand' | 'premium'
   | 'festivals' | 'occasion' | 'seasonal' | 'new-arrival'
 
 export type MarketId = 'USA' | 'UK' | 'Canada' | 'Australia' | 'Europe'
 export type SupplierId =
-  | 'AliExpress' | 'Alibaba' | '1688' | 'CJ Dropshipping' | 'DSers' | 'China Direct Factories'
+  | 'AliExpress' | 'Alibaba' | 'Made-in-China' | '1688' | 'CJ Dropshipping' | 'DSers' | 'China Direct Factories'
 
 export type TrendProduct = {
   id: string
@@ -36,6 +38,12 @@ export type TrendProduct = {
   rating: number
   orders: number
   specs: { label: string; value: string }[]
+  /** Real supplier listing a live product was read from. */
+  url?: string
+  /** Real supplier warehouses, when the feed knows them. */
+  warehouses?: WarehouseCountry[]
+  /** Units the supplier requires per order, when it is more than one. */
+  moqUnits?: number
 }
 
 export const COLLECTIONS: { id: CollectionId; label: string; blurb: string }[] = [
@@ -85,6 +93,7 @@ const MARKET_BADGES: Record<MarketId, string> = {
 const SUPPLIER_CONNECTORS: Record<SupplierId, string> = {
   AliExpress: '/api/suppliers/aliexpress/products',
   Alibaba: '/api/suppliers/alibaba/products',
+  'Made-in-China': '/api/live-search',
   '1688': '/api/suppliers/1688/products',
   'CJ Dropshipping': '/api/suppliers/cj/products',
   DSers: '/api/suppliers/dsers/products',
@@ -380,5 +389,6 @@ export function feed(filters: CatalogFilters, visible: number): TrendProduct[] {
     }
   }).filter(product => filterProduct(product, { ...filters, query: '' }))
 
-  return [...direct, ...generated].slice(0, visible)
+  // Generated matches must obey the chosen sort too, or the tail of a search is unsorted.
+  return sortProducts([...direct, ...generated], filters.sort).slice(0, visible)
 }

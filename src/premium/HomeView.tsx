@@ -5,10 +5,9 @@ import {
   TrendingUp, Truck, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { usePremium } from './context'
-import { products } from './catalog'
+import { useLiveFeed } from './live'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored } from './store'
-import { applyPricing, usePricingRule } from './pricing'
 import TrendingGrid from './TrendingGrid'
 
 const CHECK_ITEMS: { id: string; label: string; icon: LucideIcon; tone: string; target: string }[] = [
@@ -58,13 +57,12 @@ const STRATEGY = {
 
 /** HOME: workspace cards on the left, account rail on the right, trending below. */
 export default function HomeView() {
-  const { user, go, openInfo, fmt, openProduct } = usePremium()
+  const { user, go, openInfo, fmt } = usePremium()
   const { orders } = useStore()
   const [tickets] = useStored<{ id: string }[]>(KEYS.tickets, [])
   const [imported] = useStored<{ id: string }[]>(KEYS.imported, [])
   const [cart] = useStored<{ qty: number }[]>(KEYS.cart, [])
   const [apps] = useStored<string[]>(KEYS.apps, [])
-  const [rule] = usePricingRule()
   const [tab, setTab] = useState<'Order Analysis' | 'Delivery Statistics'>('Order Analysis')
   const [strategyTab, setStrategyTab] = useState<keyof typeof STRATEGY>('Operation Strategy')
   const [agent, setAgent] = useState(0)
@@ -100,7 +98,8 @@ export default function HomeView() {
   const awaiting = orders.filter(order => order.stage < 2).length
   const deliveryRate = orders.length ? Math.round((delivered / orders.length) * 100) : 0
 
-  const hot = products(11, 4)
+  const { items: livePicks, loading: picksLoading } = useLiveFeed()
+  const hot = livePicks.slice(0, 4)
 
   return (
     <div className="space-y-5">
@@ -279,15 +278,36 @@ export default function HomeView() {
               <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[8.5px] font-bold text-rose-600">Viral</span>
             </div>
             <div className="space-y-1.5">
-              {hot.map((product, index) => (
-                <button key={product.id} onClick={() => openProduct(product)} className="flex w-full items-center gap-2 rounded-lg p-1 text-left hover:bg-slate-50">
+              {hot.length === 0 && picksLoading && Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="flex animate-pulse items-center gap-2 p-1">
+                  <div className="h-9 w-9 shrink-0 rounded-lg bg-slate-100" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-2.5 w-full rounded bg-slate-100" />
+                    <div className="h-2 w-1/2 rounded bg-slate-100" />
+                  </div>
+                </div>
+              ))}
+              {hot.length === 0 && !picksLoading && (
+                <p className="px-1 py-2 text-[10px] leading-snug text-slate-500">No live hot pick came back just now. The trending feed below reads AliExpress and Alibaba directly — press Refresh live feed there.</p>
+              )}
+              {hot.map(product => (
+                <a
+                  key={product.id}
+                  href={product.url || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center gap-2 rounded-lg p-1 text-left hover:bg-slate-50"
+                  title={product.url ? `Open this product on ${product.supplier}` : product.title}
+                >
                   <img src={product.image} alt={product.title} className="h-9 w-9 shrink-0 rounded-lg object-cover" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[10.5px] font-semibold text-slate-800">{product.title}</span>
-                    <span className="block text-[9px] text-slate-500">{(13 + index * 7)}.{index}M views · {applyPricing(product, rule).margin}% margin</span>
+                    <span className="block text-[9px] text-slate-500">
+                      {product.supplier}{product.rating > 0 ? ` · ${product.rating}★` : ' · live listing'}{product.orders > 0 ? ` · ${product.orders.toLocaleString('en-US')} sold` : ''}
+                    </span>
                   </span>
                   <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                </button>
+                </a>
               ))}
             </div>
           </div>

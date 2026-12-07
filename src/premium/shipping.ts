@@ -63,12 +63,12 @@ export type Lane = { from: WarehouseCountry; days: number }
 
 /** Fastest warehouse that can ship this product to the destination country. */
 export function bestLane(
-  product: { index: number },
+  product: { index: number; warehouses?: WarehouseCountry[] },
   from: WarehouseCountry | 'Any',
   to: string,
 ): Lane | null {
   let best: Lane | null = null
-  for (const warehouse of warehousesFor(product)) {
+  for (const warehouse of product.warehouses ?? warehousesFor(product)) {
     if (from !== 'Any' && warehouse !== from) continue
     if (!SHIP_LANES[warehouse].includes(to)) continue
     const days = laneDays(warehouse, to)

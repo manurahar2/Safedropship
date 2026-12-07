@@ -5,6 +5,7 @@ import {
 } from './context'
 import { useThemeEngine } from './theme'
 import { productById, type CollectionId, type TrendProduct } from './catalog'
+import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
 import { apiService } from '../data/apiService'
 import { signOutUser } from '../data/authService'
@@ -21,7 +22,9 @@ import AuthModals from './AuthModals'
 import Footer from './Footer'
 import AiAssistant from './AiAssistant'
 import TrendingGrid from './TrendingGrid'
+import SearchView from './SearchView'
 import StoreConnectionCenter from './StoreConnectionCenter'
+import { shopifyReturnedStore } from './storeConnections'
 import {
   ActivityView, BrandsView, CartView, CommunityView, CustomizationView, DisputesView,
   FavoritesView, FulfillmentView, InventoryView, MyProductsView,
@@ -52,7 +55,9 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   const [storeCenter, setStoreCenter] = useState<{ open: boolean; platformId?: string }>({ open: false })
   const [authMode, setAuthMode] = useState<'login' | 'register' | null>(null)
   const [info, setInfo] = useState<{ title: string; body: string[] } | null>(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState(() => (
+    shopifyReturnedStore ? `${shopifyReturnedStore.name} authorized · products can now be pushed to Shopify` : ''
+  ))
   const toastTimer = useRef<number | null>(null)
 
   const notify = useCallback((message: string) => {
@@ -63,10 +68,11 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
 
   useEffect(() => () => { if (toastTimer.current) window.clearTimeout(toastTimer.current) }, [])
 
+
   useEffect(() => {
     const openProduct = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
-      const found = productById(id)
+      const found = productById(id) ?? liveProductById(id)
       if (found) setProduct(found)
     }
     const logout = () => {
@@ -103,11 +109,11 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
   const openAppStore = useCallback((tab: 'all' | 'installed' = 'all') => setAppStore({ open: true, tab }), [])
   const openStoreCenter = useCallback((platformId?: string) => setStoreCenter({ open: true, platformId }), [])
 
-  /** Global search: works from any view, then the catalogue scrolls to its results. */
+  /** Global search always opens its own results page, never the dashboard. */
   const search = useCallback((term: string) => {
     setQuery(term.trim())
     setCollection('all')
-    setView('home')
+    setView('search')
     setMobileOpen(false)
     setSearchTick(current => current + 1)
   }, [])
@@ -133,6 +139,7 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
     if (view.startsWith('app:')) return <AppWorkspaceView appId={view.slice(4)} />
     switch (view) {
       case 'settings': return <SellerCenter />
+      case 'search': return <SearchView />
       case 'import-list': return <ImportListView />
       case 'tracking': return <TrackingView />
       case 'open-orders': return <OpenOrdersView />
@@ -170,7 +177,6 @@ export default function PremiumApp({ initialView = 'home' }: { initialView?: str
       case 'sample-orders': return <OrdersView scope="sample" />
       case 'wholesale-orders': return <OrdersView scope="wholesale" />
       case 'inventory-orders': return <OrdersView scope="inventory" />
-      case 'fulfillment':
       case 'fulfillment-status': return <FulfillmentView tab="status" />
       case 'warehouse-videos': return <FulfillmentView tab="videos" />
       case 'undelivered': return <OrdersView scope="undelivered" />

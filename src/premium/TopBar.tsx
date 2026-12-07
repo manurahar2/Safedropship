@@ -8,7 +8,8 @@ import BrandMark from './BrandMark'
 import TrustTicker from './TrustTicker'
 import { usePremium, CURRENCIES, LANGUAGES, type CurrencyCode, type Language } from './context'
 import { PALETTES } from './theme'
-import { products, type TrendProduct } from './catalog'
+import { type TrendProduct } from './catalog'
+import { useLiveFeed } from './live'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored } from './store'
 
@@ -487,7 +488,8 @@ function ProfileMenu({
 function VisualSearchModal({ onClose, onPick, notify, theme }: { onClose: () => void; onPick: (product: TrendProduct) => void; notify: (message: string) => void; theme: string }) {
   const [preview, setPreview] = useState<string | null>(null)
   const [label, setLabel] = useState('')
-  const matches = products(7, 6)
+  const { items: live, loading } = useLiveFeed()
+  const matches = live.slice(0, 6)
 
   const onFile = (file: File | undefined) => {
     if (!file) return
@@ -511,7 +513,7 @@ function VisualSearchModal({ onClose, onPick, notify, theme }: { onClose: () => 
               {preview ? <img src={preview} alt="Uploaded product" className="max-h-32 rounded-lg object-contain" /> : <><Camera className="h-7 w-7 text-slate-400" /><span>Drop a product photo or click to upload</span><span className="text-[10px]">PNG, JPG up to 5 MB</span></>}
               <input type="file" accept="image/*" className="hidden" onChange={event => onFile(event.target.files?.[0])} />
             </label>
-            {label && <div className="mt-2 text-[11px] text-slate-500">Analyzing “{label}” across 5 supplier feeds…</div>}
+            {label && <div className="mt-2 text-[11px] text-slate-500">Analyzing “{label}” against the live supplier feed…</div>}
           </div>
           <div>
             <div className="sd-label mb-2">Camera matches</div>
@@ -523,6 +525,11 @@ function VisualSearchModal({ onClose, onPick, notify, theme }: { onClose: () => 
                 </button>
               ))}
             </div>
+            {matches.length === 0 && (
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                {loading ? 'Reading live AliExpress and Alibaba listings…' : 'No live supplier match yet — open the trending feed once and try again.'}
+              </p>
+            )}
             <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Matches are ranked by shape, colour and category similarity. Open any match for supplier cost and margin.</p>
           </div>
         </div>

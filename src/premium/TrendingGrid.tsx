@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowRight, Flame, Link2, Package, Search, SlidersHorizontal, Sparkles, Star, TrendingUp, Truck, X,
+  ArrowRight, ExternalLink, Flame, Package, RefreshCw, Search, SlidersHorizontal, Star, TrendingUp, Truck, X,
 } from 'lucide-react'
-import {
-  COLLECTIONS, MARKETS, SUPPLIERS, directSearchCount, feed, productByIndex, slugifyQuery, urlSearchMeta,
-  type CollectionId, type MarketId, type SupplierId, type TrendProduct,
-} from './catalog'
+import { COLLECTIONS, SUPPLIERS, type CollectionId, type SupplierId, type TrendProduct } from './catalog'
+import { LIVE_SUPPLIERS, searchLive, type LiveStatus } from './live'
 import { usePremium } from './context'
 import { KEYS, useStored, type ImportedProduct } from './store'
 import { applyPricing, estimateShipping, usePricingRule, type PricedProduct } from './pricing'
-import { SHIP_FROM, SHIP_TO, bestLane, type Lane, type WarehouseCountry } from './shipping'
-import { supplierProductUrl } from './logins'
+import { SHIP_TO, bestLane, type Lane, type WarehouseCountry } from './shipping'
+import { supplierHomeUrl, supplierProductUrl } from './logins'
 
 const BATCH = 50
 
@@ -39,26 +37,53 @@ const collectionLabel = (id: CollectionId) => COLLECTIONS.find(item => item.id =
 /** Profit per dollar spent, weighted by rating and slowed down by transit time. */
 const dealScore = (row: Row) => {
   const spend = row.product.cost + estimateShipping(row.product.cost)
-  return (row.priced.profit / Math.max(0.01, spend)) * (row.product.rating / 5) / (1 + row.lane.days / 30)
+  return (row.priced.profit / Math.max(0.01, spend)) * (Math.max(row.product.rating, 3.6) / 5) / (1 + row.lane.days / 30)
 }
 
-/** Top Trending Worldwide Products: 50 first, then 50 more on every click. */
+type Feed = { key: string; items: TrendProduct[]; statuses: LiveStatus[]; error: string }
+
+/** Top Trending Worldwide Products, read live from the supplier storefronts. */
 export default function TrendingGrid() {
   const { query, collection, setCollection, setQuery, fmt, searchTick, notify } = usePremium()
-  const [market, setMarket] = useState<MarketId | 'all'>('all')
   const [supplier, setSupplier] = useState<SupplierId | 'all'>('all')
   const [shipFrom, setShipFrom] = useState<WarehouseCountry | 'Any'>('Any')
   const [shipTo, setShipTo] = useState<string>('United States')
   const [minRating, setMinRating] = useState(0)
-  const [sort, setSort] = useState<typeof SORTS[number]['id']>('deal')
-  const [visible, setVisible] = useState(BATCH)
+  /* No explicit pick: a keyword search shows the cheapest offers, browsing keeps Best Deal. */
+  const [sortChoice, setSortChoice] = useState<typeof SORTS[number]['id'] | null>(null)
+  const sort = sortChoice ?? (query.trim() ? 'cost' : 'deal')
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
+  const [feed, setFeed] = useState<Feed>({ key: '', items: [], statuses: [], error: '' })
+  const [shown, setShown] = useState<{ key: string; count: number }>({ key: '', count: BATCH })
+  const [refresh, setRefresh] = useState(0)
+  /* Remembers which refresh already re-read the storefronts, so it runs once. */
+  const forced = useRef(0)
+
+  /* A collection chip and a keyword are both just a live keyword for the supplier. */
+  const term = query.trim() || (collection === 'all' ? '' : collectionLabel(collection))
+  /* The reply is stored with the request it answers, so a stale feed never shows. */
+  const requestKey = `${supplier}|${term}|${refresh}`
+  const loading = feed.key !== requestKey
+  const visible = shown.key === requestKey ? shown.count : BATCH
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setVisible(BATCH), 0)
-    return () => window.clearTimeout(timer)
-  }, [query, collection, market, supplier, shipFrom, shipTo, minRating, sort])
+    const controller = new AbortController()
+    let alive = true
+    const force = refresh > 0 && forced.current !== refresh
+    forced.current = refresh
+    searchLive(term, { supplier, signal: controller.signal, trending: !term, force })
+      .then(result => {
+        if (!alive) return
+        setFeed({ key: requestKey, items: result.items, statuses: result.statuses, error: '' })
+      })
+      .catch(caught => {
+        if (!alive || controller.signal.aborted) return
+        const message = caught instanceof Error ? caught.message : 'The supplier feeds did not answer'
+        setFeed({ key: requestKey, items: [], statuses: [], error: message })
+      })
+    return () => { alive = false; controller.abort() }
+  }, [term, supplier, requestKey, refresh])
 
   /* A submitted search from any view scrolls straight to the results grid. */
   useEffect(() => {
@@ -70,41 +95,10 @@ export default function TrendingGrid() {
     return () => window.clearTimeout(timer)
   }, [searchTick])
 
-  const urlMeta = useMemo(() => urlSearchMeta(query), [query])
-  const directCount = useMemo(() => (query.trim() ? directSearchCount(query) : 0), [query])
-  const showImport = Boolean(query.trim()) && (Boolean(urlMeta) || directCount === 0)
-  /* A URL import gets a stable id, so re-importing the same link is a no-op. */
-  const urlTitle = urlMeta?.title ?? query.trim()
-  const urlImportId = urlTitle ? `url-${slugifyQuery(urlTitle)}` : ''
-  const urlImported = Boolean(urlImportId) && imported.some(item => item.id === urlImportId)
-
-  const stage = (entry: ImportedProduct) => {
-    setImported(current => (current.some(item => item.id === entry.id) ? current : [entry, ...current]))
-  }
-
-  const importFromUrl = () => {
-    const title = urlTitle
-    if (!title) return
-    if (urlImported) { notify(`${title} is already in your Import List`); return }
-    const sample = productByIndex(2)
-    const priced = applyPricing({ cost: sample.cost, retail: sample.retail }, rule)
-    stage({
-      id: urlImportId,
-      title,
-      image: sample.image,
-      cost: sample.cost,
-      retail: priced.price,
-      supplier: urlMeta?.supplier ?? 'AliExpress',
-      sku: `URL-${Date.now().toString(36).toUpperCase().slice(-6)}`,
-      description: `${title} imported from ${urlMeta?.label ?? 'a supplier URL'} — blind-safe packaging and tracked delivery.`,
-      importedAt: new Date().toISOString(),
-    })
-    notify(`${title} imported · open My Products to publish it`)
-  }
-
   const importProduct = (product: TrendProduct) => {
+    if (imported.some(item => item.id === product.id)) { notify(`${product.title} is already in your Import List`); return }
     const priced = applyPricing(product, rule)
-    stage({
+    setImported(current => [{
       id: product.id,
       title: product.title,
       image: product.image,
@@ -112,33 +106,26 @@ export default function TrendingGrid() {
       retail: priced.price,
       supplier: product.supplier,
       sku: product.supplierSku,
-      description: `${product.title} from ${product.supplier} — blind-safe packaging, tracked delivery and ${product.specs[3]?.value ?? '90-day supplier warranty'}.`,
+      url: product.url,
+      description: `${product.title} — sourced from ${product.supplier} with blind-safe packaging and tracked delivery.`,
       importedAt: new Date().toISOString(),
-    })
+    }, ...current])
     notify(`${product.title} added to Import List at ${fmt(priced.price)}`)
   }
 
-  /** One click on a result opens the supplier's listing in a new tab and stages it for editing. */
-  const openOnSupplier = (product: TrendProduct) => {
-    if (imported.some(item => item.id === product.id)) { notify(`Opening ${product.title} on ${product.supplier} · already in Import List`); return }
-    importProduct(product)
-  }
-
   const rows = useMemo<Row[]>(() => {
-    const collected = feed(
-      { query, collection, market, supplier, sort: sort === 'deal' || sort === 'shipping' ? 'trending' : sort },
-      visible * 2,
-    )
-    const priced = collected
+    const priced = feed.items
       .map(product => ({ product, priced: applyPricing(product, rule), lane: bestLane(product, shipFrom, shipTo) }))
       .filter((row): row is Row => Boolean(row.lane) && (minRating === 0 || row.product.rating >= minRating))
 
-    // Margin, cost and trend order already comes from the feed.
     if (sort === 'deal') priced.sort((a, b) => dealScore(b) - dealScore(a))
     else if (sort === 'shipping') priced.sort((a, b) => a.lane.days - b.lane.days)
+    else if (sort === 'margin') priced.sort((a, b) => b.priced.margin - a.priced.margin)
+    else if (sort === 'cost') priced.sort((a, b) => a.product.cost - b.product.cost)
+    else priced.sort((a, b) => b.product.orders - a.product.orders)
 
     return priced.slice(0, visible)
-  }, [query, collection, market, supplier, shipFrom, shipTo, minRating, sort, visible, rule])
+  }, [feed.items, shipFrom, shipTo, minRating, sort, visible, rule])
 
   const title = collection === 'all'
     ? 'Top Trending Worldwide Products'
@@ -147,14 +134,15 @@ export default function TrendingGrid() {
   const clear = () => {
     setCollection('all')
     setQuery('')
-    setMarket('all')
     setSupplier('all')
     setShipFrom('Any')
     setShipTo('United States')
     setMinRating(0)
   }
-  const filtered = collection !== 'all' || Boolean(query) || market !== 'all' || supplier !== 'all'
+  const filtered = collection !== 'all' || Boolean(query) || supplier !== 'all'
     || shipFrom !== 'Any' || shipTo !== 'United States' || minRating !== 0
+
+  const live = feed.statuses.filter(status => status.ok)
 
   return (
     <section id="trending" className="scroll-mt-28">
@@ -170,32 +158,50 @@ export default function TrendingGrid() {
             )}
           </div>
           <p className="mt-0.5 text-[11.5px] text-slate-500">
-            Aggregated live from AliExpress · Alibaba · 1688 · CJ Dropshipping · DSers · China Direct Factories
-            {query ? ` · matching “${query}”` : ''}
+            Read live from AliExpress, Alibaba and Made-in-China listings
+            {query ? ` · matching “${query}”` : ''} · 1688, CJ Dropshipping and DSers open on their own sites
           </p>
         </div>
+        <button
+          onClick={() => setRefresh(current => current + 1)}
+          disabled={loading}
+          className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]"
+          title="Read the supplier storefronts again, bypassing the saved snapshot"
+        >
+          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} /> Refresh live feed
+        </button>
       </div>
 
-      <div className="mb-3 grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2">
+        <span className="mr-1 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
+          {term ? 'Open this search on the supplier sites' : 'Browse the supplier sites directly'}
+        </span>
+        {SUPPLIERS.map(name => (
+          <a
+            key={name}
+            href={term ? supplierProductUrl(name, term) : supplierHomeUrl(name)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:border-[color:var(--sd-s)] hover:text-[color:var(--sd-s)]"
+          >
+            {name} ↗
+          </a>
+        ))}
+      </div>
+
+      <div className="mb-3 grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <label className="flex flex-col gap-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
-          Market
-          <select value={market} onChange={event => setMarket(event.target.value as MarketId | 'all')} className="sd-input !py-1.5 !text-[11px] normal-case tracking-normal">
-            <option value="all">All Markets</option>
-            {MARKETS.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
-          Supplier
+          Live supplier
           <select value={supplier} onChange={event => setSupplier(event.target.value as SupplierId | 'all')} className="sd-input !py-1.5 !text-[11px] normal-case tracking-normal">
-            <option value="all">All Suppliers</option>
-            {SUPPLIERS.map(item => <option key={item} value={item}>{item}</option>)}
+            <option value="all">All live suppliers</option>
+            {LIVE_SUPPLIERS.map(item => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
           Ship from
           <select value={shipFrom} onChange={event => setShipFrom(event.target.value as WarehouseCountry | 'Any')} className="sd-input !py-1.5 !text-[11px] normal-case tracking-normal">
             <option value="Any">Any warehouse</option>
-            {SHIP_FROM.map(item => <option key={item} value={item}>{item}</option>)}
+            <option value="China">China</option>
           </select>
         </label>
         <label className="flex flex-col gap-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
@@ -212,24 +218,43 @@ export default function TrendingGrid() {
         </label>
         <label className="flex flex-col gap-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-400">
           <span className="flex items-center gap-1"><SlidersHorizontal className="h-3 w-3" /> Sort by</span>
-          <select value={sort} onChange={event => setSort(event.target.value as typeof sort)} className="sd-input !py-1.5 !text-[11px] normal-case tracking-normal">
+          <select value={sort} onChange={event => setSortChoice(event.target.value as typeof sort)} className="sd-input !py-1.5 !text-[11px] normal-case tracking-normal">
             {SORTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
       </div>
 
-      <p className="mb-3 text-[10.5px] text-slate-500">
-        {rows.length} product{rows.length === 1 ? '' : 's'} can ship to <span className="font-semibold text-slate-700">{shipTo}</span>
-        {shipFrom === 'Any' ? ' from the fastest supplier warehouse' : ` from ${shipFrom}`}.
-      </p>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
+        {loading ? (
+          <span className="flex items-center gap-1 font-semibold text-slate-600">
+            <RefreshCw className="h-3 w-3 animate-spin" /> Reading live supplier listings…
+          </span>
+        ) : (
+          <span>
+            <span className="font-semibold text-slate-700">{rows.length}</span> live product{rows.length === 1 ? '' : 's'} can ship to{' '}
+            <span className="font-semibold text-slate-700">{shipTo}</span>
+          </span>
+        )}
+        {feed.statuses.map(status => (
+          <span
+            key={status.supplier}
+            className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${status.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
+            title={status.message}
+          >
+            {status.supplier} · {status.ok ? `${status.count} live` : 'no live match'}
+          </span>
+        ))}
+      </div>
 
       {query.trim() !== '' && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
           <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--sd-s)' }} />
           <span className="text-[11.5px] text-slate-600">Search Results for “<span className="font-bold text-slate-900">{query}</span>”</span>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">({rows.length} products)</span>
-          {urlImported && (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Imported</span>
+          {live.length > 0 && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+              {live.map(status => status.supplier).join(' + ')} live
+            </span>
           )}
           <button onClick={() => setQuery('')} className="ml-auto flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50">
             <X className="h-3 w-3" /> Clear search
@@ -237,97 +262,92 @@ export default function TrendingGrid() {
         </div>
       )}
 
-      {showImport && (
-        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: 'var(--sd-s)' }}>
-            <Link2 className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11.5px] font-bold text-slate-900">
-              {urlMeta ? 'Quick Import from URL' : `AI matches generated for “${query}”`}
+      {loading && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {Array.from({ length: 10 }, (_, index) => (
+            <div key={index} className="sd-card animate-pulse overflow-hidden">
+              <div className="h-36 bg-slate-100" />
+              <div className="space-y-1.5 p-2.5">
+                <div className="h-2.5 w-full rounded bg-slate-100" />
+                <div className="h-2.5 w-2/3 rounded bg-slate-100" />
+                <div className="h-6 w-full rounded bg-slate-100" />
+              </div>
             </div>
-            <p className="mt-0.5 text-[10.5px] leading-snug text-slate-600">
-              {urlMeta
-                ? `${urlMeta.host} · ${urlMeta.label}${urlMeta.supplier ? ` supplier feed` : ' marketplace'} — import “${urlMeta.title}” with variants, cost and blind-safe packaging.`
-                : `No catalogue title matched exactly, so ${directCount === 0 ? 'AI-matched' : 'closest'} products from AliExpress, Alibaba, 1688, CJ and DSers are shown below.`}
-            </p>
-          </div>
-          <button
-            onClick={importFromUrl}
-            className="sd-btn sd-btn-primary text-white"
-            style={{ background: 'var(--sd-s)' }}
-          >
-            {urlImported ? 'Imported ✓' : 'Import this URL'}
-          </button>
+          ))}
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {rows.map(row => (
-          <ProductCard
-            key={row.product.id}
-            row={row}
-            onOpen={() => openOnSupplier(row.product)}
-            onImport={() => importProduct(row.product)}
-            href={supplierProductUrl(row.product.supplier, row.product.title)}
-            imported={imported.some(item => item.id === row.product.id)}
-            fmt={fmt}
-          />
-        ))}
-      </div>
+      {!loading && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {rows.map(row => (
+            <ProductCard
+              key={row.product.id}
+              row={row}
+              onImport={() => importProduct(row.product)}
+              imported={imported.some(item => item.id === row.product.id)}
+              fmt={fmt}
+            />
+          ))}
+        </div>
+      )}
 
-      {rows.length === 0 && (
+      {!loading && rows.length === 0 && (
         <div className="sd-card flex flex-col items-center gap-2 p-10 text-center">
-          <Sparkles className="h-6 w-6 text-slate-400" />
-          <div className="text-sm font-bold text-slate-700">No products match these filters</div>
-          <p className="text-[11px] text-slate-500">
-            Nothing in the feed can ship to {shipTo} under these filters. Try another destination, warehouse, supplier or keyword.
+          <Package className="h-6 w-6 text-slate-400" />
+          <div className="text-sm font-bold text-slate-700">
+            {feed.error ? 'The supplier storefronts did not answer' : 'No live product matches these filters'}
+          </div>
+          <p className="max-w-xl text-[11px] text-slate-500">
+            {feed.error
+              ? `${feed.error}. The supplier pages may be rate-limiting this browser — wait a moment and press Refresh live feed, or open the search straight on the supplier site above.`
+              : `Nothing read from AliExpress or Alibaba can ship to ${shipTo} under these filters. Clear the filters, lower the minimum rating, or open the keyword on the supplier site above.`}
           </p>
-          <button onClick={clear} className="sd-btn sd-btn-primary mt-1 text-white" style={{ background: 'var(--sd-s)' }}>Clear all filters</button>
+          <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+            <button onClick={clear} className="sd-btn sd-btn-primary text-white" style={{ background: 'var(--sd-s)' }}>Clear all filters</button>
+            <button onClick={() => setRefresh(current => current + 1)} className="sd-btn sd-btn-ghost"><RefreshCw className="h-3.5 w-3.5" /> Refresh live feed</button>
+          </div>
         </div>
       )}
 
-      {rows.length > 0 && (
+      {!loading && rows.length > 0 && rows.length < feed.items.length && (
         <div className="mt-5 flex flex-col items-center gap-2">
           <button
-            onClick={() => setVisible(current => current + BATCH)}
+            onClick={() => setShown({ key: requestKey, count: visible + BATCH })}
             className="sd-btn sd-btn-primary min-w-[240px] !py-3 text-white"
             style={{ background: 'var(--sd-s)' }}
           >
             View More Products <ArrowRight className="h-4 w-4" />
           </button>
-          <span className="text-[10px] text-slate-500">Showing {rows.length} unique products · 50 more load per click</span>
+          <span className="text-[10px] text-slate-500">Showing {rows.length} of {feed.items.length} live products</span>
         </div>
       )}
     </section>
   )
 }
 
-function ProductCard({ row, onOpen, onImport, imported, fmt, href }: {
+function ProductCard({ row, onImport, imported, fmt }: {
   row: Row
-  onOpen: () => void
   onImport: () => void
   imported: boolean
   fmt: (value: number) => string
-  href: string
 }) {
   const { product, priced, lane } = row
+  const href = product.url ?? supplierProductUrl(product.supplier, product.title)
   return (
     <article className="sd-card sd-card-hover group flex flex-col overflow-hidden">
-      <a href={href} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="relative block h-36 overflow-hidden bg-slate-100 text-left" aria-label={`Open ${product.title} on ${product.supplier}`}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="relative block h-36 overflow-hidden bg-slate-100 text-left" aria-label={`Open ${product.title} on ${product.supplier}`}>
         <img src={product.image} alt={product.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         <span className="absolute left-1.5 top-1.5 rounded bg-slate-900/90 px-1.5 py-0.5 text-[8.5px] font-bold text-white">{product.marketBadge}</span>
-        <span className="absolute right-1.5 top-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8.5px] font-bold text-slate-800">
-          {collectionLabel(product.collections[0])}
-        </span>
         <span className="absolute bottom-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8.5px] font-bold text-slate-700">{product.supplier}</span>
       </a>
       <div className="flex flex-1 flex-col p-2.5">
-        <a href={href} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="line-clamp-2 min-h-[30px] text-left text-[11.5px] font-semibold leading-snug text-slate-900 hover:underline">
+        <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 min-h-[30px] text-left text-[11.5px] font-semibold leading-snug text-slate-900 hover:underline">
           {product.title}
         </a>
         <div className="mt-1 flex items-center gap-1 text-[9px] text-slate-500">
-          <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {product.rating}
+          {product.rating > 0
+            ? <><Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" /> {product.rating}</>
+            : <span className="text-slate-400">{product.specs[2]?.value ?? 'MOQ 1 unit'}</span>}
           <span className="ml-auto flex items-center gap-0.5"><TrendingUp className="h-2.5 w-2.5" />{priced.margin}%</span>
         </div>
         <div className="mt-auto pt-2">
@@ -352,13 +372,13 @@ function ProductCard({ row, onOpen, onImport, imported, fmt, href }: {
               <Package className="h-3 w-3" /> {imported ? 'Imported ✓' : 'Import'}
             </button>
             <a
-              href={supplierProductUrl(product.supplier, product.title)}
+              href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg border border-slate-200 px-1.5 py-1 text-[9px] font-bold text-slate-600 hover:border-[color:var(--sd-s)] hover:text-[color:var(--sd-s)]"
+              className="flex items-center gap-0.5 rounded-lg border border-slate-200 px-1.5 py-1 text-[9px] font-bold text-slate-600 hover:border-[color:var(--sd-s)] hover:text-[color:var(--sd-s)]"
               title={`Open this product on ${product.supplier}`}
             >
-              Open
+              Open <ExternalLink className="h-2.5 w-2.5" />
             </a>
           </div>
         </div>

@@ -75,10 +75,11 @@ export type Listing = { price: number; shipping: number; profit: number; margin:
  * Economics of one staged listing at the seller's own price — the price the
  * Import List shows and the one a push publishes.
  */
-export function listingFor(product: { cost: number; retail: number }): Listing {
+export function listingFor(product: { cost: number; retail: number; shippingCost?: number }): Listing {
   const cost = Math.max(0, product.cost)
   const price = Math.max(0, product.retail)
-  const shipping = estimateShipping(cost)
+  /* A seller-entered supplier shipping cost wins over the lane estimate. */
+  const shipping = product.shippingCost === undefined ? estimateShipping(cost) : Math.max(0, product.shippingCost)
   const profit = round2(price - cost - shipping)
   return { price, shipping, profit, margin: marginOf(profit, price) }
 }

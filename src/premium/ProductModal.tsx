@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  AlertTriangle, Check, Heart, Minus, Package, Plus, ShieldCheck, ShoppingCart, Star, Store, Truck, X,
+  AlertTriangle, Check, ExternalLink, Heart, Minus, Package, Plus, ShieldCheck, ShoppingCart, Star, Store, Truck, X,
 } from 'lucide-react'
 import { type TrendProduct } from './catalog'
 import { usePremium } from './context'
@@ -8,6 +8,7 @@ import { KEYS, useStored, type CartLine, type ImportedProduct } from './store'
 import { useStoreConnections } from './storeConnections'
 import { applyPricing, estimateShipping, usePricingRule } from './pricing'
 import { SHIP_TO, bestLane } from './shipping'
+import { supplierProductUrl } from './logins'
 
 type MarketplaceId = 'Amazon' | 'Shopify' | 'eBay' | 'TikTok Shop'
 
@@ -134,6 +135,14 @@ export default function ProductModal({ product, onClose }: { product: TrendProdu
                 </button>
               ))}
             </div>
+            <a
+              href={supplierProductUrl(product.supplier, product.title)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 flex items-center justify-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[10.5px] font-bold text-slate-700 hover:border-[color:var(--sd-s)] hover:text-[color:var(--sd-s)]"
+            >
+              <ExternalLink className="h-3 w-3" /> View this product on {product.supplier}
+            </a>
             <div className="mt-4 grid grid-cols-2 gap-2">
               {product.specs.map(spec => (
                 <div key={spec.label} className="rounded-lg bg-slate-50 px-2.5 py-2">

@@ -1,6 +1,7 @@
 import { deleteDoc, doc, setDoc } from 'firebase/firestore'
 import { PREMIUM_APPS, isStorePlatform } from './appStore'
-import { KEYS, useStored } from './store'
+import { KEYS, getStored, setStored, useStored } from './store'
+import { consumeShopifyReturn } from './shopify'
 import { db, USERS_COLLECTION } from '../data/firebase'
 import { getValidSession } from '../data/authService'
 
@@ -12,6 +13,10 @@ export type PremiumStore = {
   region: string
   /** Verified Seller / Merchant ID from the 2-step connection flow. */
   sellerId?: string
+  /** Shopify domain once the Shopify app authorized this connection. */
+  shop?: string
+  /** True only when the platform itself handed back a token for this store. */
+  oauth?: boolean
   connectedAt: string
   lastSync?: string
 }
@@ -34,9 +39,11 @@ async function syncStore(store: PremiumStore) {
         name: store.name,
         kind: 'store',
         account: store.url || store.name,
-        method: 'managed',
+        method: store.oauth ? 'oauth' : 'managed',
         region: store.region,
         sellerId: store.sellerId ?? '',
+        shop: store.shop ?? '',
+        oauth: store.oauth === true,
         connectedAt: store.connectedAt,
       },
       { merge: true },
@@ -56,6 +63,32 @@ async function removeStore(platformId: string) {
   }
 }
 
+/**
+ * Applies `?shopify=connected&shop=…` once, when the app loads after Shopify's
+ * consent screen. It runs before the first render, so the store is already there
+ * and no effect has to write state.
+ */
+function applyShopifyReturn(): PremiumStore | null {
+  const shop = consumeShopifyReturn()
+  if (!shop) return null
+  const name = shop.replace(/\.myshopify\.com$/, '')
+  const entry: PremiumStore = {
+    platformId: 'shopify',
+    name,
+    url: shop,
+    region: 'US',
+    shop,
+    oauth: true,
+    connectedAt: new Date().toISOString(),
+  }
+  const current = getStored<PremiumStore[]>(KEYS.stores, [])
+  setStored(KEYS.stores, [...current.filter(item => item.platformId !== 'shopify'), entry])
+  return entry
+}
+
+/** The store Shopify just authorized, read once on load. */
+export const shopifyReturnedStore = applyShopifyReturn()
+
 /** Connected stores, shared by the center, the Stores view and product import. */
 export function useStoreConnections() {
   const [stores, setStores] = useStored<PremiumStore[]>(KEYS.stores, [])
@@ -66,6 +99,8 @@ export function useStoreConnections() {
     url: string
     region: string
     sellerId?: string
+    shop?: string
+    oauth?: boolean
   }) => {
     const entry: PremiumStore = {
       platformId: input.platformId,
@@ -73,6 +108,8 @@ export function useStoreConnections() {
       url: input.url.trim(),
       region: input.region,
       sellerId: input.sellerId?.trim(),
+      shop: input.shop,
+      oauth: input.oauth,
       connectedAt: new Date().toISOString(),
     }
     setStores(current => [...current.filter(item => item.platformId !== entry.platformId), entry])

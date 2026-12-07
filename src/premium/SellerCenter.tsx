@@ -6,7 +6,7 @@ import {
 import { usePremium } from './context'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import { KEYS, useStored, type ImportedProduct } from './store'
-import { STORE_PLATFORMS, useStoreConnections } from './storeConnections'
+import { useStoreConnections } from './storeConnections'
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -83,6 +83,35 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 const input = 'sd-input'
+const field = `${input} mt-1`
+
+function Field({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="sd-label">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+function ToggleRow({ label, on, onChange, labelClass = 'text-[11px] font-semibold text-slate-700' }: { label: string; on: boolean; onChange: () => void; labelClass?: string }) {
+  return (
+    <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
+      <span className={labelClass}>{label}</span>
+      <Switch on={on} onChange={onChange} label={label} />
+    </div>
+  )
+}
+
+function SupplierTabs({ active, onChange }: { active: string; onChange: (name: typeof SUPPLIER_TABS[number]) => void }) {
+  return (
+    <div className="mb-2 flex flex-wrap gap-1">
+      {SUPPLIER_TABS.map(name => (
+        <button key={name} onClick={() => onChange(name)} className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold ${active === name ? 'text-white' : 'border border-slate-200 text-slate-600'}`} style={active === name ? { background: 'var(--sd-s)' } : undefined}>{name}</button>
+      ))}
+    </div>
+  )
+}
 
 type StaffRow = { id: string; email: string; role: string }
 type MapRow = { id: string; storeValue: string; supplierValue: string }
@@ -94,11 +123,11 @@ type SupplierAccount = { id: string; name: string; account: string }
 /* ------------------------------------------------------------------ */
 
 export default function SellerCenter() {
-  const { notify } = usePremium()
+  const { notify, openStoreCenter } = usePremium()
   const { stores, markSynced } = useStoreConnections()
   const [tab, setTab] = useState<TabId>('general')
   const [settings, setSettings] = useStored<Record<string, unknown>>(KEYS.settings, {})
-  const [modal, setModal] = useState<null | 'staff-plan' | 'affiliate-join' | 'affiliate-dashboard' | 'business' | 'add-store' | 'add-supplier' | 'change-plan'>(null)
+  const [modal, setModal] = useState<null | 'staff-plan' | 'affiliate-join' | 'affiliate-dashboard' | 'business' | 'add-supplier' | 'change-plan'>(null)
 
   const value = <T,>(key: string, fallback: T): T => (settings[key] as T) ?? fallback
   const set = (key: string, next: unknown) => setSettings({ ...settings, [key]: next })
@@ -111,7 +140,6 @@ export default function SellerCenter() {
   const [supplierDraft, setSupplierDraft] = useState({ name: 'AliExpress', account: '' })
   const [mapRows, setMapRows] = useStored<MapRow[]>(KEYS.settings + '.mapping', [])
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
-  const [, setPushed] = useStored<string[]>(KEYS.imported + '.pushed', [])
   const [productRules, setProductRules] = useStored<{ id: string; product: string; rule: string }[]>(KEYS.settings + '.productRules', [])
   const [shipRows, setShipRows] = useStored<ShipRow[]>(KEYS.settings + '.shippingRows', [])
   const [phoneRows, setPhoneRows] = useStored<{ id: string; country: string; phone: string }[]>(KEYS.settings + '.phoneRows', [])
@@ -167,10 +195,7 @@ export default function SellerCenter() {
                     ['notifyCancelled', 'Cancelled order'],
                     ['notifyAi', 'AI recommendation'],
                   ].map(([key, label]) => (
-                    <div key={key} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
-                      <span className="text-[11px] font-semibold text-slate-700">{label}</span>
-                      <Switch on={value(key, true)} label={label} onChange={() => { toggle(key); flash(`${label} notifications updated`) }} />
-                    </div>
+                    <ToggleRow key={key} label={label} on={value(key, true)} onChange={() => { toggle(key); flash(`${label} notifications updated`) }} />
                   ))}
                   <div className="rounded-lg border border-slate-200 px-3 py-2.5">
                     <div className="text-[11px] font-semibold text-slate-700">Price change threshold</div>
@@ -253,8 +278,7 @@ export default function SellerCenter() {
                     <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">ACTIVATED</span>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
-                    <span className="text-[11px] text-slate-600">Active store</span>
-                    <Switch on={value('planActiveStore', true)} label="Active store" onChange={() => { toggle('planActiveStore'); flash('Store status updated') }} />
+                    <ToggleRow label="Active store" labelClass="text-[11px] text-slate-600" on={value('planActiveStore', true)} onChange={() => { toggle('planActiveStore'); flash('Store status updated') }} />
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
                     <span className="text-[11px] text-slate-600">Inactive stores</span>
@@ -298,7 +322,7 @@ export default function SellerCenter() {
           {/* 4. APPLICATIONS -------------------------------------------- */}
           {tab === 'applications' && (
             <>
-              <Card title="Sales Channel" desc="Stores connected through the App Store. Every connection unlocks 1-click import and order sync." action={<button onClick={() => setModal('add-store')} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}><Plus className="h-3 w-3" /> Add Stores</button>}>
+              <Card title="Sales Channel" desc="Stores connected through the App Store. Every connection unlocks 1-click import and order sync." action={<button onClick={() => openStoreCenter()} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}><Plus className="h-3 w-3" /> Add Stores</button>}>
                 <div className="space-y-1.5">
                   {stores.map(store => (
                     <div key={store.platformId} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
@@ -339,16 +363,16 @@ export default function SellerCenter() {
               </Card>
               <Card title="Automatic Inventory Update">
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="block"><span className="sd-label">When product is out of stock</span>
-                    <select value={value('stockProduct', 'Do Nothing')} onChange={event => set('stockProduct', event.target.value)} className={`${input} mt-1`}>
+                  <Field label="When product is out of stock">
+                    <select value={value('stockProduct', 'Do Nothing')} onChange={event => set('stockProduct', event.target.value)} className={field}>
                       {['Do Nothing', 'Set as draft', 'Set quantity to zero on store'].map(option => <option key={option}>{option}</option>)}
                     </select>
-                  </label>
-                  <label className="block"><span className="sd-label">When variant is out of stock</span>
-                    <select value={value('stockVariant', 'Do Nothing')} onChange={event => set('stockVariant', event.target.value)} className={`${input} mt-1`}>
+                  </Field>
+                  <Field label="When variant is out of stock">
+                    <select value={value('stockVariant', 'Do Nothing')} onChange={event => set('stockVariant', event.target.value)} className={field}>
                       {['Do Nothing', 'Remove Variant', 'Set quantity to zero on store'].map(option => <option key={option}>{option}</option>)}
                     </select>
-                  </label>
+                  </Field>
                 </div>
               </Card>
               <Card title="Automatic Price Update">
@@ -376,23 +400,22 @@ export default function SellerCenter() {
                     }} />
                   ))}
                 </div>
-                <div className="mt-3 flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
-                  <span className="text-[11px] text-slate-700">Use supplier ID as product SKU</span>
-                  <Switch on={value('supplierSku', false)} label="Use supplier ID as product SKU" onChange={() => { toggle('supplierSku', false); flash('Supplier SKU preference saved') }} />
+                <div className="mt-3">
+                  <ToggleRow label="Use supplier ID as product SKU" labelClass="text-[11px] text-slate-700" on={value('supplierSku', false)} onChange={() => { toggle('supplierSku', false); flash('Supplier SKU preference saved') }} />
                 </div>
               </Card>
               <Card title="Product Migration Tool" desc="Migrate products and mappings from one connected store to another.">
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="block"><span className="sd-label">Store A</span>
-                    <select value={value('migrateFrom', stores[0]?.name ?? '')} onChange={event => set('migrateFrom', event.target.value)} className={`${input} mt-1 !w-40`}>
+                  <Field label="Store A">
+                    <select value={value('migrateFrom', stores[0]?.name ?? '')} onChange={event => set('migrateFrom', event.target.value)} className={`${field} !w-40`}>
                       {stores.map(store => <option key={store.platformId}>{store.name}</option>)}
                     </select>
-                  </label>
-                  <label className="block"><span className="sd-label">Store B</span>
-                    <select value={value('migrateTo', stores[1]?.name ?? '')} onChange={event => set('migrateTo', event.target.value)} className={`${input} mt-1 !w-40`}>
+                  </Field>
+                  <Field label="Store B">
+                    <select value={value('migrateTo', stores[1]?.name ?? '')} onChange={event => set('migrateTo', event.target.value)} className={`${field} !w-40`}>
                       {stores.map(store => <option key={store.platformId}>{store.name}</option>)}
                     </select>
-                  </label>
+                  </Field>
                   <button
                     onClick={() => {
                       if (stores.length < 2) { notify('Connect two stores before migrating products'); return }
@@ -401,8 +424,7 @@ export default function SellerCenter() {
                       if (from === to) { notify('Choose two different stores to migrate between'); return }
                       const moving = imported.filter(item => item.store === from)
                       if (moving.length === 0) { notify(`No imported products are assigned to ${from}`); return }
-                      setImported(current => current.map(item => (item.store === from ? { ...item, store: to } : item)))
-                      setPushed(current => current.filter(id => !moving.some(item => item.id === id)))
+                      setImported(current => current.map(item => (item.store === from ? { ...item, store: to, push: undefined } : item)))
                       notify(`${moving.length} product${moving.length === 1 ? '' : 's'} migrated from ${from} to ${to} · push again to publish`)
                     }}
                     disabled={stores.length < 2}
@@ -438,22 +460,17 @@ export default function SellerCenter() {
           {tab === 'orders' && (
             <>
               <Card title="Supplier order messages">
-                <div className="mb-2 flex flex-wrap gap-1">
-                  {SUPPLIER_TABS.map(name => (
-                    <button key={name} onClick={() => setOrderSupplier(name)} className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold ${orderSupplier === name ? 'text-white' : 'border border-slate-200 text-slate-600'}`} style={orderSupplier === name ? { background: 'var(--sd-s)' } : undefined}>{name}</button>
-                  ))}
-                </div>
-                <label className="block">
-                  <span className="sd-label">Default message</span>
+                <SupplierTabs active={orderSupplier} onChange={setOrderSupplier} />
+                <Field label="Default message">
                   <textarea
                     value={value(`orderMessage-${orderSupplier}`, '')}
                     onChange={event => set(`orderMessage-${orderSupplier}`, event.target.value.slice(0, 1000))}
                     rows={3}
-                    className={`${input} mt-1`}
+                    className={field}
                     placeholder="Blind-ship this order. Do not include any invoice, price tag or supplier branding."
                   />
                   <span className="mt-0.5 block text-right text-[9px] text-slate-400">{String(value(`orderMessage-${orderSupplier}`, '')).length}/1000</span>
-                </label>
+                </Field>
                 <input value={value(`channelMessage-${orderSupplier}`, '')} onChange={event => set(`channelMessage-${orderSupplier}`, event.target.value)} placeholder="Store-specific supplier message" className={`${input} mt-2`} />
                 <p className="mt-1 text-[9.5px] text-slate-400">Messages save as you type and are attached to every {orderSupplier} order.</p>
               </Card>
@@ -475,14 +492,14 @@ export default function SellerCenter() {
                   ))}
                 </div>
                 <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <label className="block"><span className="sd-label">Country</span>
-                    <select value={value('phoneCountry', 'Global')} onChange={event => set('phoneCountry', event.target.value)} className={`${input} mt-1 !w-40`}>
+                  <Field label="Country">
+                    <select value={value('phoneCountry', 'Global')} onChange={event => set('phoneCountry', event.target.value)} className={`${field} !w-40`}>
                       {['Global', 'United States', 'United Kingdom', 'Brazil', 'France', 'Germany', 'India'].map(option => <option key={option}>{option}</option>)}
                     </select>
-                  </label>
-                  <label className="block"><span className="sd-label">Default phone</span>
-                    <input value={value('phoneDefault', '')} onChange={event => set('phoneDefault', event.target.value)} placeholder="+1 555 010 0000" className={`${input} mt-1 !w-44`} />
-                  </label>
+                  </Field>
+                  <Field label="Default phone">
+                    <input value={value('phoneDefault', '')} onChange={event => set('phoneDefault', event.target.value)} placeholder="+1 555 010 0000" className={`${field} !w-44`} />
+                  </Field>
                   <button
                     onClick={() => {
                       setPhoneRows(current => [...current, { id: `phone-${Date.now()}`, country: value('phoneCountry', 'Global'), phone: value('phoneDefault', '') }])
@@ -501,15 +518,12 @@ export default function SellerCenter() {
                     ['autoSyncNotes', 'Synchronize store order notes'],
                     ['autoSyncNumbers', 'Order Details Synchronization (sync order numbers to store)'],
                   ].map(([key, label]) => (
-                    <div key={key} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
-                      <span className="text-[11px] text-slate-700">{label}</span>
-                      <Switch on={value(key, key === 'autoPlace')} label={label} onChange={() => { toggle(key, key === 'autoPlace'); flash(`${label} updated`) }} />
-                    </div>
+                    <ToggleRow key={key} label={label} labelClass="text-[11px] text-slate-700" on={value(key, key === 'autoPlace')} onChange={() => { toggle(key, key === 'autoPlace'); flash(`${label} updated`) }} />
                   ))}
                 </div>
                 <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <label className="block"><span className="sd-label">From</span><input type="date" value={value('syncFrom', '')} onChange={event => set('syncFrom', event.target.value)} className={`${input} mt-1 !w-36`} /></label>
-                  <label className="block"><span className="sd-label">To</span><input type="date" value={value('syncTo', '')} onChange={event => set('syncTo', event.target.value)} className={`${input} mt-1 !w-36`} /></label>
+                  <Field label="From"><input type="date" value={value('syncFrom', '')} onChange={event => set('syncFrom', event.target.value)} className={`${field} !w-36`} /></Field>
+                  <Field label="To"><input type="date" value={value('syncTo', '')} onChange={event => set('syncTo', event.target.value)} className={`${field} !w-36`} /></Field>
                   <button
                     onClick={() => {
                       if (stores.length === 0) { notify('Connect a store before syncing orders'); return }
@@ -527,11 +541,7 @@ export default function SellerCenter() {
           {tab === 'shipping' && (
             <>
               <Card title="Global shipping method based on condition">
-                <div className="mb-2 flex flex-wrap gap-1">
-                  {SUPPLIER_TABS.map(name => (
-                    <button key={name} onClick={() => setShipSupplier(name)} className={`rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold ${shipSupplier === name ? 'text-white' : 'border border-slate-200 text-slate-600'}`} style={shipSupplier === name ? { background: 'var(--sd-s)' } : undefined}>{name}</button>
-                  ))}
-                </div>
+                <SupplierTabs active={shipSupplier} onChange={setShipSupplier} />
                 <div className="space-y-1.5">
                   <Radio name="shipMode" label="Basic Shipping Method" checked={value<string>('shipMode', 'basic') === 'basic'} onChange={() => set('shipMode', 'basic')} />
                   <Radio name="shipMode" label="Advanced Shipping Method" checked={value<string>('shipMode', 'basic') === 'advanced'} onChange={() => set('shipMode', 'advanced')} />
@@ -539,18 +549,18 @@ export default function SellerCenter() {
 
                 {value<string>('shipMode', 'basic') === 'basic' ? (
                   <div className="mt-3 flex flex-wrap items-end gap-2">
-                    <label className="block"><span className="sd-label">Country</span>
-                      <select value={value('shipCountry', 'Global')} onChange={event => set('shipCountry', event.target.value)} className={`${input} mt-1 !w-36`}>
+                    <Field label="Country">
+                      <select value={value('shipCountry', 'Global')} onChange={event => set('shipCountry', event.target.value)} className={`${field} !w-36`}>
                         {['Global', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'India'].map(option => <option key={option}>{option}</option>)}
                       </select>
-                    </label>
-                    <label className="block"><span className="sd-label">Shipping Method</span>
-                      <select value={value('shipMethod', 'Safe Dropship Express')} onChange={event => set('shipMethod', event.target.value)} className={`${input} mt-1 !w-44`}>
+                    </Field>
+                    <Field label="Shipping Method">
+                      <select value={value('shipMethod', 'Safe Dropship Express')} onChange={event => set('shipMethod', event.target.value)} className={`${field} !w-44`}>
                         {['Safe Dropship Express', 'YunExpress', 'DHL Express', 'FedEx Priority', '4PX'].map(option => <option key={option}>{option}</option>)}
                       </select>
-                    </label>
-                    <label className="block"><span className="sd-label">Avg. days</span><input value={value('shipDays', '5-8')} onChange={event => set('shipDays', event.target.value)} className={`${input} mt-1 !w-24`} /></label>
-                    <label className="block"><span className="sd-label">Avg. cost</span><input value={value('shipCost', '4.20')} onChange={event => set('shipCost', event.target.value)} className={`${input} mt-1 !w-24`} /></label>
+                    </Field>
+                    <Field label="Avg. days"><input value={value('shipDays', '5-8')} onChange={event => set('shipDays', event.target.value)} className={`${field} !w-24`} /></Field>
+                    <Field label="Avg. cost"><input value={value('shipCost', '4.20')} onChange={event => set('shipCost', event.target.value)} className={`${field} !w-24`} /></Field>
                     <button
                       onClick={() => {
                         setShipRows(current => [...current, { id: `ship-${Date.now()}`, country: value('shipCountry', 'Global'), method: value('shipMethod', 'Safe Dropship Express'), days: value('shipDays', '5-8'), cost: value('shipCost', '4.20') }])
@@ -561,10 +571,10 @@ export default function SellerCenter() {
                   </div>
                 ) : (
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <label className="block"><span className="sd-label">Price range</span><input value={value('advPriceRange', '0 - 50')} onChange={event => set('advPriceRange', event.target.value)} className={`${input} mt-1`} /></label>
-                    <label className="block"><span className="sd-label">Delivery date range</span><input value={value('advDateRange', '5 - 10 days')} onChange={event => set('advDateRange', event.target.value)} className={`${input} mt-1`} /></label>
-                    <label className="block"><span className="sd-label">Shipping cost</span><input value={value('advCost', '4.20')} onChange={event => set('advCost', event.target.value)} className={`${input} mt-1`} /></label>
-                    <label className="block"><span className="sd-label">Delivery period (days)</span><input value={value('advDays', '7')} onChange={event => set('advDays', event.target.value)} className={`${input} mt-1`} /></label>
+                    <Field label="Price range"><input value={value('advPriceRange', '0 - 50')} onChange={event => set('advPriceRange', event.target.value)} className={field} /></Field>
+                    <Field label="Delivery date range"><input value={value('advDateRange', '5 - 10 days')} onChange={event => set('advDateRange', event.target.value)} className={field} /></Field>
+                    <Field label="Shipping cost"><input value={value('advCost', '4.20')} onChange={event => set('advCost', event.target.value)} className={field} /></Field>
+                    <Field label="Delivery period (days)"><input value={value('advDays', '7')} onChange={event => set('advDays', event.target.value)} className={field} /></Field>
                     <div className="sm:col-span-2 flex items-center gap-3">
                       <span className="text-[11px] text-slate-700">Tracking information available</span>
                       <Switch on={value('advTracking', true)} label="Tracking available" onChange={() => toggle('advTracking')} />
@@ -620,39 +630,36 @@ export default function SellerCenter() {
           {tab === 'fulfillment' && (
             <>
               <Card title="Fulfillment Preference">
-                <label className="mb-2 block"><span className="sd-label">Store</span>
-                  <select value={value('fulfillStore', stores[0]?.name ?? 'All stores')} onChange={event => set('fulfillStore', event.target.value)} className={`${input} mt-1 sm:max-w-xs`}>
+                <Field label="Store" className="mb-2">
+                  <select value={value('fulfillStore', stores[0]?.name ?? 'All stores')} onChange={event => set('fulfillStore', event.target.value)} className={`${field} sm:max-w-xs`}>
                     <option>All stores</option>
                     {stores.map(item => <option key={item.platformId}>{item.name}</option>)}
                   </select>
-                </label>
+                </Field>
                 <div className="space-y-1.5">
                   <Radio name="fulfillMode" label="Fulfill items separately" checked={value<string>('fulfillMode', 'separate') === 'separate'} onChange={() => { set('fulfillMode', 'separate'); flash('Fulfill items separately selected') }} />
                   <Radio name="fulfillMode" label="Fulfill items in bulk" checked={value<string>('fulfillMode', 'separate') === 'bulk'} onChange={() => { set('fulfillMode', 'bulk'); flash('Fulfill items in bulk selected') }} />
                 </div>
               </Card>
               <Card title="Shipping Confirmation Email Settings">
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
-                  <span className="text-[11px] text-slate-700">Include tracking information in the email</span>
-                  <Switch on={value('emailTracking', true)} label="Include tracking information" onChange={() => toggle('emailTracking')} />
-                </div>
-                <label className="mt-2 block"><span className="sd-label">Email template</span>
-                  <textarea value={value('emailTemplate', 'Hi {{customer_name}}, your order {{order_id}} has shipped. Track it here: {{tracking_url}}')} onChange={event => set('emailTemplate', event.target.value)} rows={3} className={`${input} mt-1`} />
-                </label>
+                <ToggleRow label="Include tracking information in the email" labelClass="text-[11px] text-slate-700" on={value('emailTracking', true)} onChange={() => toggle('emailTracking')} />
+                <Field label="Email template" className="mt-2">
+                  <textarea value={value('emailTemplate', 'Hi {{customer_name}}, your order {{order_id}} has shipped. Track it here: {{tracking_url}}')} onChange={event => set('emailTemplate', event.target.value)} rows={3} className={field} />
+                </Field>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                  <label className="block"><span className="sd-label">Ship to country</span>
-                    <select value={value('emailCountry', 'Global')} onChange={event => set('emailCountry', event.target.value)} className={`${input} mt-1`}>
+                  <Field label="Ship to country">
+                    <select value={value('emailCountry', 'Global')} onChange={event => set('emailCountry', event.target.value)} className={field}>
                       {['Global', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Europe', 'India'].map(option => <option key={option}>{option}</option>)}
                     </select>
-                  </label>
-                  <label className="block"><span className="sd-label">Shipping carrier</span>
-                    <select value={value('emailCarrier', 'USPS')} onChange={event => set('emailCarrier', event.target.value)} className={`${input} mt-1`}>
+                  </Field>
+                  <Field label="Shipping carrier">
+                    <select value={value('emailCarrier', 'USPS')} onChange={event => set('emailCarrier', event.target.value)} className={field}>
                       {['USPS', 'DHL', 'FedEx', 'Yanwen', 'Cainiao', '4PX', 'YunExpress'].map(option => <option key={option}>{option}</option>)}
                     </select>
-                  </label>
-                  <label className="block"><span className="sd-label">Custom tracking URL</span>
-                    <input value={value('trackingUrl', 'https://track.aftership.com/{{tracking_number}}')} onChange={event => set('trackingUrl', event.target.value)} className={`${input} mt-1`} />
-                  </label>
+                  </Field>
+                  <Field label="Custom tracking URL">
+                    <input value={value('trackingUrl', 'https://track.aftership.com/{{tracking_number}}')} onChange={event => set('trackingUrl', event.target.value)} className={field} />
+                  </Field>
                 </div>
                 <div className="mt-3 flex items-center gap-2">
                   <span className="flex items-center gap-1 text-[9.5px] text-slate-400"><Info className="h-3 w-3" /> Saved as you edit · applied to every future tracking update</span>
@@ -781,24 +788,6 @@ export default function SellerCenter() {
             onClick={() => { setBusiness(businessDraft); setModal(null); flash('Business information saved') }}
             className="sd-btn sd-btn-primary mt-3 w-full text-white" style={{ background: 'var(--sd-s)' }}
           >SAVE</button>
-        </Modal>
-      )}
-
-      {modal === 'add-store' && (
-        <Modal title="Add Store" onClose={() => setModal(null)}>
-          <p className="mb-2 text-[10.5px] text-slate-500">Choose a sales channel. Installation and authorization happen in the App Store and Store Connection Center.</p>
-          <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto">
-            {STORE_PLATFORMS.map(platform => (
-              <button
-                key={platform.id}
-                onClick={() => { set('pendingStore', platform.id); setModal(null); flash(`${platform.name} selected · open Apps → ${platform.name} to connect`) }}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[10.5px] font-semibold text-slate-700 hover:border-[color:var(--sd-s)]"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded text-[9px] font-bold text-white" style={{ background: platform.color }}>{platform.initial}</span>
-                {platform.name}
-              </button>
-            ))}
-          </div>
         </Modal>
       )}
 

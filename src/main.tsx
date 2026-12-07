@@ -4,13 +4,13 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './index.css'
 import Landing from './pages/Landing'
 import Workspace from './pages/Workspace'
-import Dashboard from './pages/Dashboard'
 import ProductIntelligence from './pages/ProductIntelligence'
 import AdminPanel from './pages/AdminPanel'
 import AdminConsolePage from './pages/AdminConsolePage'
 import DiscoveryPage from './pages/DiscoveryPage'
 import AppMarketplacePage from './pages/AppMarketplacePage'
 import MyInstalledAppsPage from './pages/MyInstalledAppsPage'
+import PremiumApp from './premium/PremiumApp'
 import ResetPassword from './pages/ResetPassword'
 import SubscribePage from './pages/SubscribePage'
 import { ShippingProvider } from './components/ShippingProvider'
@@ -40,14 +40,11 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
               <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
               <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
-              <Route path="/settings" element={<RequireAuth><Dashboard /></RequireAuth>} />
+              <Route path="/settings" element={<PremiumApp initialView="settings" />} />
               <Route path="/high-demanding" element={discovery('high-demanding')} />
               <Route path="/top-trending" element={discovery('top-trending')} />
               <Route path="/top-rated" element={discovery('top-rated')} />
-              <Route
-                path="/dashboard"
-                element={<RequireAuth><SubscriptionGate><Dashboard /></SubscriptionGate></RequireAuth>}
-              />
+              <Route path="/dashboard" element={<PremiumApp />} />
               <Route path="/dashboard/product/:id" element={<ProductIntelligence />} />
               <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
               <Route path="/app" element={<Workspace />} />

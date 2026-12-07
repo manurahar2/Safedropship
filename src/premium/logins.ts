@@ -70,6 +70,21 @@ const SUPPLIER_SEARCH_URLS: Record<string, (query: string) => string> = {
   'China Direct Factories': query => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`,
 }
 
+const SUPPLIER_HOME_URLS: Record<string, string> = {
+  AliExpress: 'https://www.aliexpress.com',
+  Alibaba: 'https://www.alibaba.com',
+  '1688': 'https://www.1688.com',
+  'CJ Dropshipping': 'https://cjdropshipping.com',
+  DSers: 'https://www.dsers.com',
+  'China Direct Factories': 'https://www.1688.com',
+}
+
+/** The supplier's own storefront, for browsing when no keyword is active. */
+export function supplierHomeUrl(supplier: string): string {
+  return SUPPLIER_HOME_URLS[supplier]
+    ?? `https://www.google.com/search?q=${encodeURIComponent(supplier)}`
+}
+
 /** The supplier's own listing for a catalogue product, so the seller can check it at the source. */
 export function supplierProductUrl(supplier: string, title: string): string {
   const build = SUPPLIER_SEARCH_URLS[supplier]

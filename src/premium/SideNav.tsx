@@ -88,9 +88,7 @@ export default function SideNav({ rail, mobileOpen, onCloseMobile }: { rail: boo
   const { view, go, openAppStore } = usePremium()
   const { installed, count } = useInstalled()
   const { orders } = useStore()
-  const supplierCounts: Record<string, number> = orders.length === 0
-    ? Object.fromEntries(SUPPLIER_ROWS.map(name => [name, 1]))
-    : countBySupplier(orders)
+  const supplierCounts: Record<string, number> = countBySupplier(orders)
   const [open, setOpen] = useState<Record<string, boolean>>({
     source: true, community: false, 'my-products': false, 'open-orders': false, services: true, apps: true, 'my-sd': true,
   })

@@ -8,14 +8,24 @@ import { usePremium } from './context'
 import { appById, isStorePlatform, useInstalled } from './appStore'
 import { useStoreConnections } from './storeConnections'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
-import { productByIndex, slugifyQuery, urlSearchMeta } from './catalog'
+import { slugifyQuery } from './catalog'
 import { applyPricing, listingFor, minProfitOf, usePricingRule } from './pricing'
-import { appUrlFor } from './logins'
+import { appUrlFor, supplierProductUrl } from './logins'
+import { fetchSupplierUrl, useLiveFeed } from './live'
+import { pushToShopify } from './shopify'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import { useStore } from '../data/useStore'
 import { SUPPLIER_FILTER_KEY, SUPPLIER_SOURCES, supplierCounts, type SupplierSource } from './suppliers'
 
 const input = 'sd-input'
+
+/** Supplier shipping lanes the editor and the import card offer. */
+const SHIP_METHODS = [
+  'Supplier standard · 7-12 days',
+  'Express tracked · 4-7 days',
+  'Local warehouse · 2-4 days',
+  'Economy · 12-20 days',
+]
 
 function Head({ title, sub, right }: { title: string; sub: string; right?: React.ReactNode }) {
   return (
@@ -36,16 +46,17 @@ function Head({ title, sub, right }: { title: string; sub: string; right?: React
 export function ImportListView() {
   const { notify, fmt, go, openStoreCenter } = usePremium()
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
-  const [pushed, setPushed] = useStored<string[]>(KEYS.imported + '.pushed', [])
   const [editorId, setEditorId] = useState<string | null>(null)
   const [editorErrors, setEditorErrors] = useState<string[]>([])
   const [editorPricing, setEditorPricing] = useState(false)
   const [pricingOpen, setPricingOpen] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
+  const [urlBusy, setUrlBusy] = useState(false)
   const [rule] = usePricingRule()
   const { stores } = useStoreConnections()
   const [selected, setSelected] = useState<string[]>([])
   const [picker, setPicker] = useState<ImportedProduct[] | null>(null)
+  const [pushing, setPushing] = useState(false)
 
   /**
    * The one place legacy items (staged before descriptions existed) get store
@@ -58,29 +69,37 @@ export function ImportListView() {
     )))
   }, [imported, setImported])
 
-  const importUrl = () => {
+  const importUrl = async () => {
     const raw = urlDraft.trim()
     if (!raw) { notify('Paste a supplier product URL first'); return }
-    const meta = urlSearchMeta(raw)
-    const title = meta?.title ?? raw
-    const id = `url-${slugifyQuery(title) || Date.now().toString(36)}`
-    if (imported.some(item => item.id === id)) { notify(`${title} is already in your Import List`); return }
-    const sample = productByIndex(3)
-    const priced = applyPricing({ cost: sample.cost, retail: sample.retail }, rule)
-    const entry: ImportedProduct = {
-      id,
-      title,
-      image: sample.image,
-      cost: sample.cost,
-      retail: priced.price,
-      supplier: meta?.supplier ?? 'AliExpress',
-      sku: `URL-${Date.now().toString(36).toUpperCase().slice(-6)}`,
-      description: `${title} imported from ${meta?.label ?? 'a supplier URL'} — blind-safe packaging and tracked delivery.`,
-      importedAt: new Date().toISOString(),
+    setUrlBusy(true)
+    try {
+      /* The reader returns the real title, photo and price of the pasted page. */
+      const source = await fetchSupplierUrl(raw)
+      const id = `url-${slugifyQuery(source.title) || Date.now().toString(36)}`
+      if (imported.some(item => item.id === id)) { notify(`${source.title} is already in your Import List`); return }
+      const cost = source.price > 0 ? source.price : 0
+      const priced = applyPricing({ cost, retail: cost }, rule)
+      const entry: ImportedProduct = {
+        id,
+        title: source.title,
+        image: source.image || '/products/packaging-open.jpg',
+        cost,
+        retail: priced.price,
+        supplier: source.supplier,
+        sku: `URL-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+        url: source.url,
+        description: `${source.title} imported from ${source.supplier} — blind-safe packaging and tracked delivery.`,
+        importedAt: new Date().toISOString(),
+      }
+      setImported(current => [entry, ...current])
+      setUrlDraft('')
+      notify(`${source.title} imported from ${source.supplier}${cost > 0 ? ` at ${fmt(cost)}` : ''}`)
+    } catch (caught) {
+      notify(caught instanceof Error ? `Import failed · ${caught.message}` : 'Import failed · the supplier page did not answer')
+    } finally {
+      setUrlBusy(false)
     }
-    setImported(current => [entry, ...current])
-    setUrlDraft('')
-    notify(`${title} imported from ${meta?.label ?? 'supplier URL'}`)
   }
 
   const update = (id: string, patch: Partial<ImportedProduct>) => {
@@ -88,6 +107,7 @@ export function ImportListView() {
   }
 
   const editorItem = editorId ? imported.find(item => item.id === editorId) ?? null : null
+  const editorListing = editorItem ? listingFor(editorItem) : null
 
   /** Clicking a staged product opens the editor with its price rule and shipping maths. */
   const openEditor = (id: string) => {
@@ -119,10 +139,14 @@ export function ImportListView() {
     return problems
   }
 
-  /** Validates and pushes; returns false (with editor errors set) when blocked. */
-  const pushTo = (items: ImportedProduct[], storeName: string): boolean => {
+  /**
+   * Validates, then publishes. Shopify is published for real through the server;
+   * any other store only records the chosen target, because no token exists for it.
+   * Returns false (with editor errors set) when a product is blocked.
+   */
+  const pushTo = async (items: ImportedProduct[], storeName: string): Promise<boolean> => {
     const blocked = items
-      .map(item => ({ item, problems: pushErrors(item, item.store || storeName) }))
+      .map(item => ({ item, problems: pushErrors(item, storeName) }))
       .filter(entry => entry.problems.length > 0)
     if (blocked.length > 0) {
       const first = blocked[0]
@@ -131,14 +155,68 @@ export function ImportListView() {
       notify(`Push blocked · ${first.item.title.trim() || 'Untitled product'}: ${first.problems[0]}`)
       return false
     }
+
+    const store = stores.find(entry => entry.name === storeName)
+    if (!store) {
+      notify('Push blocked · choose a connected store first.')
+      return false
+    }
+
     const ids = items.map(item => item.id)
-    setImported(current => current.map(item => (ids.includes(item.id) ? { ...item, store: storeName } : item)))
-    setPushed(current => [...current, ...ids.filter(id => !current.includes(id))])
-    setSelected(current => current.filter(id => !ids.includes(id)))
-    setPicker(null)
-    setEditorErrors([])
-    notify(`${items.length} product${items.length === 1 ? '' : 's'} pushed to ${storeName} · live in My Products`)
-    return true
+    const finish = () => {
+      setSelected(current => current.filter(id => !ids.includes(id)))
+      setPicker(null)
+      setEditorErrors([])
+    }
+
+    if (store.platformId !== 'shopify') {
+      const platform = appById(store.platformId)?.name ?? storeName
+      setImported(current => current.map(item => (
+        ids.includes(item.id) ? { ...item, store: storeName, push: undefined } : item
+      )))
+      finish()
+      notify(`${items.length} product${items.length === 1 ? '' : 's'} saved for ${storeName} · publishing needs its ${platform} connection`)
+      return true
+    }
+
+    if (!store.shop || !store.oauth) {
+      notify(`Push blocked · connect ${storeName} with Shopify first, then push again.`)
+      return false
+    }
+
+    setPushing(true)
+    try {
+      const reply = await pushToShopify(store.shop, items.map(item => ({
+        id: item.id,
+        title: item.title,
+        description: (item.description ?? '').trim() || defaultDescription(item),
+        price: item.retail,
+        image: item.image,
+        sku: item.sku,
+      })))
+      if (reply.error) {
+        notify(`Push failed · ${reply.error}`)
+        return false
+      }
+
+      const pushedIds = new Set(reply.results.filter(result => result.ok).map(result => result.id))
+      const pushedAt = new Date().toISOString()
+      setImported(current => current.map(item => (
+        pushedIds.has(item.id)
+          ? { ...item, store: storeName, push: { store: storeName, platformId: store.platformId, pushedAt } }
+          : item
+      )))
+      const firstError = reply.results.find(result => !result.ok)?.error
+      if (reply.pushed > 0) {
+        finish()
+        notify(`${reply.pushed} product${reply.pushed === 1 ? '' : 's'} live on ${storeName}${reply.failed > 0 ? ` · ${reply.failed} failed${firstError ? `: ${firstError}` : ''}` : ''}`)
+      } else {
+        notify(`Push failed · ${firstError ?? 'Shopify did not create the products.'}`)
+      }
+      return reply.pushed > 0
+    } finally {
+      setPushing(false)
+    }
   }
 
   /** A push always needs a connected target; several stores open a picker. */
@@ -148,7 +226,7 @@ export function ImportListView() {
       notify('Push blocked · no store is connected. Connect a store in the Store Connection Center, then push again.')
       return
     }
-    if (stores.length === 1) { pushTo(items, stores[0].name); return }
+    if (stores.length === 1) { void pushTo(items, stores[0].name); return }
     setPicker(items)
   }
 
@@ -166,7 +244,7 @@ export function ImportListView() {
         className={`${input} min-w-[180px] flex-1 !py-1.5 !text-[11px]`}
         aria-label="Paste supplier product URL"
       />
-      <button onClick={importUrl} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}><Plus className="h-3 w-3" /> Import URL</button>
+      <button onClick={() => void importUrl()} disabled={urlBusy} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>{urlBusy ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />} {urlBusy ? 'Reading page…' : 'Import URL'}</button>
       <button onClick={() => setPricingOpen(true)} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]"><Percent className="h-3 w-3" /> Set Pricing Rule</button>
     </div>
   )
@@ -202,7 +280,7 @@ export function ImportListView() {
               </span>
             )}
             {imported.length > 0 && (
-              <button onClick={() => requestPush(imported.filter(item => selected.includes(item.id)))} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>
+              <button onClick={() => requestPush(imported.filter(item => selected.includes(item.id)))} disabled={pushing} className="sd-btn sd-btn-primary !py-1.5 !text-[10.5px] text-white" style={{ background: 'var(--sd-s)' }}>
                 <ArrowUpRight className="h-3 w-3" /> PUSH TO STORE ({selected.length})
               </button>
             )}
@@ -228,8 +306,8 @@ export function ImportListView() {
           </div>
           <div className="space-y-2">
             {imported.map(item => {
-              const isPushed = pushed.includes(item.id)
-              const { price, margin } = listingFor(item)
+              const isPushed = Boolean(item.push)
+              const { price, margin, shipping } = listingFor(item)
               return (
                 <div key={item.id} className="sd-card p-3">
                   <div className="flex flex-wrap items-start gap-3">
@@ -250,8 +328,12 @@ export function ImportListView() {
                         <span className="rounded-full bg-slate-100 px-1.5 py-0.5">{item.supplier}</span>
                         <span className="font-mono">{item.sku}</span>
                         <span>Cost {fmt(item.cost)}</span>
+                        <span>· Ship {fmt(shipping)}</span>
                         <span>· Sell {fmt(price)}</span>
                         <span>· {margin}% margin</span>
+                        {item.variants && item.variants.length > 0 && (
+                          <span>· {item.variants.length} variation{item.variants.length === 1 ? '' : 's'}</span>
+                        )}
                         {item.store && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">{item.store}</span>}
                       </div>
                       <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-slate-500">
@@ -264,6 +346,7 @@ export function ImportListView() {
                       </button>
                       <button
                         onClick={() => requestPush([item])}
+                        disabled={pushing}
                         className={`sd-btn !py-1.5 !text-[10.5px] ${isPushed ? 'border border-emerald-200 bg-emerald-50 text-emerald-700' : 'sd-btn-primary text-white'}`}
                         style={isPushed ? undefined : { background: 'var(--sd-s)' }}
                       >
@@ -275,9 +358,10 @@ export function ImportListView() {
                       ><Trash2 className="h-4 w-4" /></button>
                     </div>
                   </div>
-                  {isPushed && (
+                  {item.push && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Live in My Products → Store Products
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Live on {item.push.store}
+                      <span className="font-normal text-emerald-600">· pushed {new Date(item.push.pushedAt).toLocaleDateString()}</span>
                       <button onClick={() => go('store-products')} className="ml-auto flex items-center gap-0.5 font-bold">Open Store Products <ChevronRight className="h-3 w-3" /></button>
                     </div>
                   )}
@@ -288,7 +372,7 @@ export function ImportListView() {
         </>
       )}
 
-      {editorItem && (
+      {editorItem && editorListing && (
         <div className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm" onClick={() => { setEditorId(null); setEditorErrors([]) }}>
           <div className="sd-card max-h-[92dvh] w-full max-w-xl overflow-y-auto p-4" onClick={event => event.stopPropagation()}>
             <div className="mb-1 flex items-start justify-between gap-3">
@@ -323,20 +407,30 @@ export function ImportListView() {
                   placeholder="Describe the product, materials and what the buyer receives."
                 />
               </label>
-              <div className="rounded-lg bg-slate-50 px-3 py-2 text-[10.5px] text-slate-600">
-                Supplier cost {fmt(editorItem.cost)} + shipping {fmt(listingFor(editorItem).shipping)} · from {editorItem.supplier} · {editorItem.sku}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-[10.5px] text-slate-600">
+                <span>Supplier cost {fmt(editorItem.cost)} + shipping {fmt(editorListing.shipping)} · from {editorItem.supplier} · {editorItem.sku}</span>
+                <a
+                  href={editorItem.url ?? supplierProductUrl(editorItem.supplier, editorItem.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-auto flex items-center gap-0.5 font-bold text-[color:var(--sd-s)] hover:underline"
+                >
+                  Open original listing <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
               <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 p-2 text-center">
-                {[
-                  { label: 'Profit', value: fmt(listingFor(editorItem).profit), tone: listingFor(editorItem).profit >= 0 ? 'text-emerald-600' : 'text-rose-600' },
-                  { label: 'Margin', value: `${listingFor(editorItem).margin}%`, tone: 'text-slate-800' },
-                  { label: 'Shipping', value: fmt(listingFor(editorItem).shipping), tone: 'text-slate-800' },
-                ].map(item => (
-                  <div key={item.label}>
-                    <div className="text-[9px] uppercase tracking-wide text-slate-400">{item.label}</div>
-                    <div className={`text-[12px] font-bold ${item.tone}`}>{item.value}</div>
-                  </div>
-                ))}
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-slate-400">Profit</div>
+                  <div className={`text-[12px] font-bold ${editorListing.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{fmt(editorListing.profit)}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-slate-400">Margin</div>
+                  <div className="text-[12px] font-bold text-slate-800">{editorListing.margin}%</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-wide text-slate-400">Shipping</div>
+                  <div className="text-[12px] font-bold text-slate-800">{fmt(editorListing.shipping)}</div>
+                </div>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block"><span className="sd-label">Selling price</span>
@@ -354,6 +448,40 @@ export function ImportListView() {
                   </select>
                 </label>
               </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block"><span className="sd-label">Shipping cost</span>
+                  <input
+                    value={editorItem.shippingCost !== undefined ? String(editorItem.shippingCost) : editorListing.shipping.toFixed(2)}
+                    onChange={event => {
+                      const raw = event.target.value.trim()
+                      update(editorItem.id, { shippingCost: raw === '' ? undefined : Math.max(0, Number(raw) || 0) })
+                    }}
+                    inputMode="decimal"
+                    className={`${input} mt-1`}
+                  />
+                </label>
+                <label className="block"><span className="sd-label">Shipping method</span>
+                  <select
+                    value={editorItem.shipMethod ?? ''}
+                    onChange={event => update(editorItem.id, { shipMethod: event.target.value || undefined })}
+                    className={`${input} mt-1`}
+                  >
+                    <option value="">Supplier default lane</option>
+                    {SHIP_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="block"><span className="sd-label">Supplier variations</span>
+                <input
+                  value={(editorItem.variants ?? []).join(', ')}
+                  onChange={event => {
+                    const list = event.target.value.split(',').map(variant => variant.trim()).filter(Boolean)
+                    update(editorItem.id, { variants: list.length > 0 ? list : undefined })
+                  }}
+                  placeholder="Size / colour / SKU options, comma separated"
+                  className={`${input} mt-1`}
+                />
+              </label>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 <button
                   onClick={() => update(editorItem.id, { retail: applyPricing({ cost: editorItem.cost, retail: editorItem.retail }, rule).price })}
@@ -363,7 +491,7 @@ export function ImportListView() {
                   <Percent className="h-3 w-3" /> {editorPricing ? 'Hide pricing rule' : 'Edit pricing rule'}
                 </button>
                 <button
-                  onClick={() => { if (pushTo([editorItem], editorItem.store ?? '')) setEditorId(null) }}
+                  onClick={() => { void pushTo([editorItem], editorItem.store ?? '').then(pushed => { if (pushed) setEditorId(null) }) }}
                   className="sd-btn sd-btn-primary text-white"
                   style={{ background: 'var(--sd-s)' }}
                 ><ArrowUpRight className="h-3.5 w-3.5" /> Push to store</button>
@@ -409,7 +537,7 @@ export function ImportListView() {
               {stores.map(store => (
                 <button
                   key={store.platformId}
-                  onClick={() => pushTo(picker, store.name)}
+                  onClick={() => void pushTo(picker, store.name)}
                   className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left hover:border-[color:var(--sd-s)] hover:bg-slate-50"
                 >
                   <Store className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -531,6 +659,12 @@ export function TrackingView() {
                 }}
                 className="sd-btn sd-btn-ghost !py-1 !text-[10px]"
               ><RefreshCw className="h-3 w-3" /> Refresh scan</button>
+              <a
+                href={`https://t.17track.net/en#nums=${encodeURIComponent(shipment.tracking)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sd-btn sd-btn-ghost !py-1 !text-[10px]"
+              ><ExternalLink className="h-3 w-3" /> 17TRACK</a>
               {scans[shipment.tracking] && (
                 <span className="self-center text-[9px] text-slate-400">
                   Scan checked {new Date(scans[shipment.tracking]).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
@@ -677,6 +811,7 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
   const { uninstall } = useInstalled()
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
+  const { items: liveFeed } = useLiveFeed()
 
   if (!app) {
     return (
@@ -693,22 +828,24 @@ export function AppWorkspaceView({ appId }: { appId: string }) {
   const official = appUrlFor(app.id)
 
   const importProducts = () => {
-    const picks = [0, 5, 11, 19].map(index => productByIndex(index))
+    const picks = liveFeed.slice(0, 4)
+    if (picks.length === 0) { notify('The live supplier feed is still loading — press Import Products again in a moment'); return }
     const rows: ImportedProduct[] = picks.map(product => ({
       id: `${app.id}-${product.id}`,
-      title: `${product.title} · ${app.name}`,
+      title: product.title,
       image: product.image,
       cost: product.cost,
-      retail: applyPricing({ cost: product.cost, retail: product.retail }, rule).price,
+      retail: applyPricing(product, rule).price,
       supplier: product.supplier,
       sku: product.supplierSku,
+      url: product.url,
       description: `${product.title} from ${product.supplier} — blind-safe packaging, tracked delivery and a 90-day supplier warranty.`,
       importedAt: new Date().toISOString(),
     }))
     const added = rows.filter(row => !imported.some(item => item.id === row.id))
-    if (added.length === 0) { notify(`All four featured ${app.name} products are already in your Import List`); return }
+    if (added.length === 0) { notify(`These live ${app.name} picks are already in your Import List`); return }
     setImported(current => [...added, ...current])
-    notify(`${added.length} product${added.length === 1 ? '' : 's'} imported from ${app.name} to your Import List`)
+    notify(`${added.length} live product${added.length === 1 ? '' : 's'} from ${app.name} added to your Import List`)
   }
 
   return (

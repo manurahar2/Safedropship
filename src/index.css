@@ -96,3 +96,95 @@ body {
 /* Hide scrollbars on horizontal category rails */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* ==================================================================
+   Safe Dropship premium shell
+   Every premium surface reads these variables, so the theme engine
+   morphs the entire shell in one transition on each click.
+   ================================================================== */
+:root {
+  --sd-p: #0B1D3A;
+  --sd-s: #7A162E;
+  --sd-a: #D4AF37;
+  --sd-bg: #F3F5FA;
+  --sd-card: #FFFFFF;
+  --sd-ink: #101B33;
+  --sd-muted: #5C6780;
+  --sd-line: #DFE4EE;
+  --sd-glow: rgba(122, 22, 46, 0.32);
+}
+
+.sd-shell { background: var(--sd-bg); color: var(--sd-ink); }
+.sd-shell * {
+  transition-property: background-color, border-color, color, box-shadow, fill, stroke;
+  transition-duration: .55s;
+  transition-timing-function: cubic-bezier(.4, 0, .2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-shell * { transition-duration: .01ms; }
+}
+
+.sd-header { background: linear-gradient(115deg, var(--sd-p) 0%, var(--sd-s) 100%); }
+.sd-header-deep { background: var(--sd-p); }
+.sd-sidebar {
+  background: linear-gradient(180deg, var(--sd-p) 0%, color-mix(in srgb, var(--sd-p) 78%, #000) 100%);
+}
+
+.sd-card {
+  background: var(--sd-card);
+  border: 1px solid var(--sd-line);
+  border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(16, 27, 51, .05);
+}
+.sd-card-hover:hover { box-shadow: 0 14px 34px var(--sd-glow); border-color: color-mix(in srgb, var(--sd-s) 35%, var(--sd-line)); }
+
+.sd-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  border-radius: 9px; font-weight: 600; font-size: .78rem; padding: .55rem .95rem;
+  cursor: pointer; border: 1px solid transparent; line-height: 1.1; white-space: nowrap;
+}
+.sd-btn:disabled { opacity: .55; cursor: not-allowed; }
+.sd-btn-primary { background: var(--sd-s); color: #fff; box-shadow: 0 6px 16px var(--sd-glow); }
+.sd-btn-primary:hover { filter: brightness(1.12); }
+.sd-btn-accent { background: var(--sd-a); color: #1a1406; }
+.sd-btn-accent:hover { filter: brightness(1.06); }
+.sd-btn-ghost { background: transparent; border-color: var(--sd-line); color: var(--sd-ink); }
+.sd-btn-ghost:hover { background: rgba(16, 27, 51, .05); }
+.sd-btn-light { background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); color: #fff; }
+.sd-btn-light:hover { background: rgba(255, 255, 255, .24); }
+
+.sd-input {
+  width: 100%; background: var(--sd-card); border: 1px solid var(--sd-line);
+  border-radius: 9px; padding: .6rem .75rem; font-size: .82rem; color: var(--sd-ink); outline: none;
+}
+.sd-input::placeholder { color: color-mix(in srgb, var(--sd-muted) 80%, #fff); }
+.sd-input:focus { border-color: var(--sd-s); box-shadow: 0 0 0 3px var(--sd-glow); }
+.sd-label { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sd-muted); }
+
+.sd-nav {
+  display: flex; align-items: center; gap: .65rem; width: 100%; padding: .48rem .6rem;
+  border-radius: .5rem; font-size: .8rem; font-weight: 500; color: rgba(255, 255, 255, .78); text-align: left;
+}
+.sd-nav:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.sd-nav-active { background: var(--sd-s); color: #fff; box-shadow: 0 4px 14px var(--sd-glow); }
+
+.sd-cat { position: relative; padding: .85rem .2rem .75rem; font-size: .8rem; font-weight: 600; color: var(--sd-ink); white-space: nowrap; }
+.sd-cat:hover { color: var(--sd-s); }
+.sd-cat-active { color: var(--sd-s); }
+.sd-cat-active::after { content: ''; position: absolute; left: 10%; right: 10%; bottom: 0; height: 3px; border-radius: 3px; background: var(--sd-a); }
+
+.sd-chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: 999px; padding: .18rem .5rem; font-size: .62rem; font-weight: 700; letter-spacing: .02em; }
+.sd-underline-accent { background-image: linear-gradient(var(--sd-a), var(--sd-a)); background-size: 100% 3px; background-position: 0 100%; background-repeat: no-repeat; }
+
+.sd-dropdown { background: var(--sd-card); border: 1px solid var(--sd-line); border-radius: 14px; box-shadow: 0 24px 60px rgba(8, 15, 30, .28); }
+.sd-rail-scroll { scrollbar-width: thin; }
+
+.sd-hero {
+  background:
+    radial-gradient(1200px 400px at 90% -20%, var(--sd-glow), transparent 70%),
+    linear-gradient(115deg, var(--sd-p) 0%, var(--sd-s) 120%);
+}
+.sd-ai-fab { background: linear-gradient(135deg, var(--sd-s), var(--sd-p)); box-shadow: 0 12px 30px var(--sd-glow); }
+.sd-divider { border-top: 1px solid var(--sd-line); }
+
+

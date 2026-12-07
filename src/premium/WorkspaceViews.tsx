@@ -8,7 +8,8 @@ import { usePremium } from './context'
 import { apiService } from '../data/apiService'
 import { useStore } from '../data/useStore'
 import { KEYS, useStored, type CartLine, type ImportedProduct } from './store'
-import { productById, marginPercent, products } from './catalog'
+import { productById, marginPercent } from './catalog'
+import { liveProductById, useLiveFeed } from './live'
 import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { useStoreConnections } from './storeConnections'
 import { downloadCsv } from './csv'
@@ -18,6 +19,9 @@ import { downloadCsv } from './csv'
 /* ------------------------------------------------------------------ */
 
 const input = 'sd-input'
+
+/** A saved favourite or cart line resolves to the live product it was read from. */
+const resolveProduct = (id: string) => productById(id) ?? liveProductById(id)
 
 function Head({ title, sub, right }: { title: string; sub: string; right?: React.ReactNode }) {
   return (
@@ -364,7 +368,7 @@ export function MyProductsView() {
 export function FavoritesView() {
   const { openProduct } = usePremium()
   const [favourites, setFavourites] = useStored<string[]>(KEYS.favourites, [])
-  const list = favourites.map(productById).filter((product): product is NonNullable<typeof product> => Boolean(product))
+  const list = favourites.map(resolveProduct).filter((product): product is NonNullable<typeof product> => Boolean(product))
   return (
     <div>
       <Head title="Favorite Products" sub="Products you saved from the trending feed. Open any card for profit, shipping and one-click import." />
@@ -391,10 +395,9 @@ export function FavoritesView() {
 export function StoreProductsView() {
   const { fmt, notify } = usePremium()
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
-  const [channel, setChannel] = useState<Record<string, string>>({})
   return (
     <div>
-      <Head title="Store Products" sub="Everything imported from the multi-supplier feed. Assign a channel and keep pricing in sync." />
+      <Head title="Store Products" sub="Everything imported from the multi-supplier feed, with the store each product was pushed to." />
       {imported.length === 0 ? <Empty title="No store products yet" sub="Open any trending product and use Import to Store to publish it to Amazon, Shopify or eBay." /> : (
         <div className="sd-card overflow-x-auto">
           <table className="w-full min-w-[760px] text-[11px]">
@@ -408,9 +411,12 @@ export function StoreProductsView() {
                   <td className="p-3 font-semibold">{fmt(item.retail)}</td>
                   <td className="p-3 text-emerald-600">{Math.round(((item.retail - item.cost) / item.retail) * 100)}%</td>
                   <td className="p-3">
-                    <select value={channel[item.id] ?? 'Amazon'} onChange={event => setChannel({ ...channel, [item.id]: event.target.value })} className="rounded-md border border-slate-200 px-1.5 py-1 text-[10px]">
-                      {['Amazon', 'Shopify', 'eBay'].map(option => <option key={option}>{option}</option>)}
-                    </select>
+                    {item.push ? (
+                      <>
+                        <span className="font-semibold text-slate-700">{item.push.store}</span>
+                        <span className="block text-[9px] text-slate-400">{item.push.platformId} · pushed {new Date(item.push.pushedAt).toLocaleDateString()}</span>
+                      </>
+                    ) : <span className="text-slate-400">Not pushed</span>}
                   </td>
                   <td className="p-3">
                     <button onClick={() => { setImported(current => current.filter(row => row.id !== item.id)); notify('Product removed from store') }} className="text-rose-600 hover:underline">Remove</button>
@@ -533,7 +539,7 @@ export function CartView() {
   const { fmt, notify, go } = usePremium()
   const [cart, setCart] = useStored<CartLine[]>(KEYS.cart, [])
   const { log } = useActivity()
-  const lines = cart.map(line => ({ line, product: productById(line.id) })).filter((entry): entry is { line: CartLine; product: NonNullable<ReturnType<typeof productById>> } => Boolean(entry.product))
+  const lines = cart.map(line => ({ line, product: resolveProduct(line.id) })).filter((entry): entry is { line: CartLine; product: NonNullable<ReturnType<typeof resolveProduct>> } => Boolean(entry.product))
   const goods = lines.reduce((sum, entry) => sum + entry.product.cost * entry.line.qty, 0)
   const shipping = lines.length * 4.2
   const repack = lines.reduce((sum, entry) => sum + entry.line.qty * 0.35, 0)
@@ -662,6 +668,7 @@ export function FulfillmentView({ tab }: { tab: 'status' | 'videos' }) {
   const { orders } = useStore()
   const [openVideo, setOpenVideo] = useState<typeof VIDEOS[number] | null>(null)
   const [watched, setWatched] = useStored<string[]>('safedropship.premium.videos', [])
+  const { items: liveShots } = useLiveFeed()
 
   if (tab === 'videos') {
     return (
@@ -671,7 +678,9 @@ export function FulfillmentView({ tab }: { tab: 'status' | 'videos' }) {
           {VIDEOS.map((video, index) => (
             <button key={video.id} onClick={() => setOpenVideo(video)} className="sd-card overflow-hidden text-left">
               <div className="relative h-28">
-                <img src={products(index + 30, 1)[0].image} alt="" className="h-full w-full object-cover" />
+                {liveShots.length > 0
+                  ? <img src={liveShots[index % liveShots.length].image} alt="" className="h-full w-full object-cover" />
+                  : <div className="h-full w-full bg-slate-200" />}
                 <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35"><Play className="h-8 w-8 text-white" /></span>
                 <span className="absolute bottom-1 right-1 rounded bg-slate-900/80 px-1.5 py-0.5 text-[9px] font-bold text-white">{video.duration}</span>
                 {watched.includes(video.id) && <span className="absolute left-1 top-1 rounded bg-emerald-500 px-1.5 py-0.5 text-[8.5px] font-bold text-white">Watched</span>}
