@@ -28,7 +28,12 @@ export const auth = getAuth(firebaseApp)
  * the browser signs the user straight back in instead of showing the login modal.
  * Identity Toolkit restores the session before `auth.authStateReady()` resolves.
  */
-void setPersistence(auth, browserLocalPersistence).catch(() => {
+/**
+ * Awaited by every sign-in before it opens a window: Firebase rejects a sign-in
+ * that starts while the persistence switch is still settling, which is one of the
+ * ways a provider popup closes itself right after opening.
+ */
+export const authPersistenceReady: Promise<void> = setPersistence(auth, browserLocalPersistence).catch(() => {
   /* private-mode browsers can refuse persistent storage; the session still works for the tab */
 })
 

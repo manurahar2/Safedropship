@@ -1,9 +1,16 @@
 import type { ReactNode } from 'react'
-import { Shield } from 'lucide-react'
-import { PRIMARY, YEAR } from '../data/authUi'
+import { Check } from 'lucide-react'
+import { PRIMARY } from '../data/authUi'
+import SiteHeader from './auth/SiteHeader'
+import MarketingSections from './auth/MarketingSections'
+import SiteFooter from './auth/SiteFooter'
 
-/** Left promo panel: the warehouse photo the site already ships, at full resolution. */
-const HERO_IMAGE = '/products/warehouse.jpg'
+/**
+ * The hero photograph: a bright product flat-lay, not the warehouse shelf shot —
+ * the boxes read as a logistics brochure, while the point of the page is the
+ * catalogue a seller gets to shop.
+ */
+const HERO_IMAGE = '/media/hero-products.jpg'
 
 export function GoogleMark() {
   return (
@@ -16,25 +23,19 @@ export function GoogleMark() {
   )
 }
 
-export function Brand({ light = false }: { light?: boolean }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="flex h-8 w-8 items-center justify-center rounded-md" style={{ background: PRIMARY }}>
-        <Shield className="h-[18px] w-[18px] text-white" />
-      </span>
-      <span className={`text-[19px] font-extrabold leading-none tracking-tight ${light ? 'text-white' : 'text-[#1F2329]'}`}>
-        SafeDropship
-      </span>
-    </div>
-  )
-}
-
-const DEFAULT_STATS = ['1M+ products', '10+ global warehouses', '120+ couriers']
+const DEFAULT_STATS = ['1M+ products', '10+ warehouses', '1.5M+ stores', '120+ couriers']
 
 const DEFAULT_HEADLINE = <>Massive products,<br />you can source everything.</>
 
+const PROMISES = [
+  'Free plan — browse, price and list without a card',
+  'Blind-safe parcels, no supplier invoice inside',
+  'Live tracking on 120+ couriers in one dashboard',
+]
+
 type Props = {
-  /** The promise painted over the photo panel. */
+  variant: 'login' | 'signup'
+  /** The promise painted beside the card. */
   headline?: ReactNode
   blurb?: string
   stats?: string[]
@@ -42,88 +43,84 @@ type Props = {
 }
 
 /**
- * The door to the workspace, in CJdropshipping's shape: a sharp photo panel with
- * the promise on the left, one white card on the right. Login and signup are two
- * separate pages that share this shell, so they stay identical in style.
+ * The door to the workspace, in CJdropshipping's shape rather than a small card
+ * on white: a full header, a photo hero that carries the form, then a long scroll
+ * of proof — numbers, reasons, catalogue, fulfilment, integrations, support and
+ * answers — before the footer. Login and signup are two pages sharing this shell.
  */
-export default function AuthShell({ headline, blurb, stats = DEFAULT_STATS, children }: Props) {
+export default function AuthShell({ variant, headline, blurb, stats = DEFAULT_STATS, children }: Props) {
   return (
-    <div className="min-h-dvh bg-white text-[#1F2329] lg:flex">
+    <div id="top" className="min-h-dvh bg-white text-[#12161C]">
+      <SiteHeader variant={variant} />
 
-      {/* ---- Promo panel, CJ-style: photo, logo on top, the promise at the bottom ---- */}
-      <aside className="relative hidden overflow-hidden bg-[#0B1D3A] lg:block lg:w-[56%]">
+      <section className="relative overflow-hidden bg-[#FFF8F4]">
         <img
           src={HERO_IMAGE}
           alt=""
           aria-hidden="true"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div
-          className="absolute inset-0"
+          className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-[58%] object-cover object-center lg:block"
           style={{
-            background:
-              'linear-gradient(180deg, rgba(6,13,31,.62) 0%, rgba(6,13,31,.18) 34%, rgba(6,13,31,.16) 56%, rgba(6,13,31,.86) 100%)',
+            maskImage: 'linear-gradient(90deg, transparent 0%, #000 30%)',
+            WebkitMaskImage: 'linear-gradient(90deg, transparent 0%, #000 30%)',
           }}
         />
-        <div className="relative flex h-full flex-col justify-between px-10 py-9 xl:px-14 xl:py-11">
-          <Brand light />
+        <div
+          className="pointer-events-none absolute inset-0 hidden lg:block"
+          style={{
+            background:
+              'linear-gradient(90deg, #FFF8F4 0%, #FFF8F4 34%, rgba(255,248,244,.72) 50%, rgba(255,248,244,.16) 72%, rgba(255,248,244,0) 100%)',
+          }}
+        />
 
-          <div className="text-white">
-            <h2 className="max-w-[560px] text-[40px] font-extrabold leading-[1.14] tracking-tight xl:text-[48px]">
+        <div className="relative mx-auto grid max-w-[1200px] gap-8 px-5 py-8 sm:px-6 lg:grid-cols-[1.04fr_.96fr] lg:items-center lg:gap-12 lg:py-14">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#F6C3AE] bg-white/80 px-3 py-1 text-[11.5px] font-bold text-[#B33C14]">
+              Free to join — pay only when you order
+            </span>
+
+            <h1 className="mt-4 text-[31px] font-extrabold leading-[1.1] tracking-tight text-[#12161C] sm:text-[40px] lg:text-[50px]">
               {headline ?? DEFAULT_HEADLINE}
-            </h2>
-            <p className="mt-4 max-w-[440px] text-[14px] leading-relaxed text-white/85">
+            </h1>
+
+            <p className="mt-4 max-w-[520px] text-[14px] leading-relaxed text-[#5B6472] sm:text-[15px]">
               {blurb ??
-                'Source from vetted suppliers, connect your store and ship worldwide — one account, blind-safe fulfilment, live tracking.'}
+                'Source from vetted suppliers, connect your store and ship worldwide — one account, blind-safe fulfilment and live tracking from the first order.'}
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] font-semibold text-white/90">
+
+            <ul className="mt-5 space-y-2.5">
+              {PROMISES.map(promise => (
+                <li key={promise} className="flex items-start gap-2.5 text-[13.5px] text-[#374151]">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full" style={{ background: '#FFE7DD' }}>
+                    <Check className="h-3 w-3" style={{ color: PRIMARY }} />
+                  </span>
+                  {promise}
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] font-bold text-[#6B7280]">
               {stats.map((stat, index) => (
                 <span key={stat} className="flex items-center gap-2">
-                  {index > 0 && <span className="h-3 w-px bg-white/30" />}
+                  {index > 0 && <span className="h-3 w-px bg-[#D9DDE3]" />}
                   {stat}
                 </span>
               ))}
             </div>
           </div>
-        </div>
-      </aside>
 
-      {/* ---- Form panel ---- */}
-      <main className="flex min-h-dvh flex-1 flex-col bg-white px-5 pb-6 pt-4 sm:px-8 lg:min-h-0 lg:px-12 lg:py-9">
-        {/* Phone: the photo panel shrinks to a hero strip, so the page still opens
-            on SafeDropship and the promise instead of a bare white form. */}
-        <div className="lg:hidden">
-          <div className="relative overflow-hidden rounded-xl bg-[#0B1D3A]">
-            <img
-              src={HERO_IMAGE}
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover object-center"
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(6,13,31,.74) 0%, rgba(6,13,31,.14) 48%, rgba(6,13,31,.9) 100%)',
-              }}
-            />
-            <div className="relative flex h-[136px] flex-col justify-between px-4 py-3.5">
-              <Brand light />
-              <p className="max-w-[268px] text-[15.5px] font-extrabold leading-[1.25] tracking-tight text-white">
-                {headline ?? DEFAULT_HEADLINE}
-              </p>
+          <div>
+            <div className="mx-auto w-full max-w-[430px] rounded-2xl border border-[#EAECEF] bg-white p-6 shadow-[0_24px_60px_-28px_rgba(16,24,40,.45)] sm:p-7">
+              {children}
             </div>
+            <p className="mx-auto mt-3 max-w-[430px] text-center text-[11.5px] leading-relaxed text-[#8A9099]">
+              Secured by Firebase Auth · free to join · no card required
+            </p>
           </div>
         </div>
+      </section>
 
-        <div className="flex flex-1 items-center justify-center py-6 lg:py-0">
-          <div className="w-full max-w-[404px]">{children}</div>
-        </div>
-
-        <p className="text-center text-[11px] text-[#9AA1AB]">
-          © {YEAR} SafeDropship — account-safe global dropshipping
-        </p>
-      </main>
+      <MarketingSections />
+      <SiteFooter />
     </div>
   )
 }

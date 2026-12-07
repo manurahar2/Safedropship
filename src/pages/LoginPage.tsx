@@ -4,12 +4,27 @@ import { Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { apiService, type Role } from '../data/apiService'
 import {
   OAUTH_REDIRECT_CODE, readSession, requestPasswordReset, signInWithOAuth,
-  signInWithPassword, type AuthSession,
+  signInWithOAuthRedirect, signInWithPassword, takeOAuthRedirectError,
+  takeOAuthRedirectMiss, type AuthSession,
 } from '../data/authService'
 import AuthShell, { GoogleMark } from '../components/AuthShell'
 import { PRIMARY, REMEMBER_KEY, friendlyError, inputClass } from '../data/authUi'
 
 type Mode = 'login' | 'reset'
+
+/**
+ * A provider redirect comes back as a full page load, so the reason it failed is
+ * read once while this chunk evaluates — before the first render, no effect and no
+ * extra pass needed. Popup sign-ins never touch this.
+ */
+const REDIRECT_ERROR = (() => {
+  const code = takeOAuthRedirectError()
+  if (code) return friendlyError({ code })
+  if (takeOAuthRedirectMiss()) {
+    return 'The Google window came back without finishing. Try again, or use “Continue in this tab” below.'
+  }
+  return ''
+})()
 
 /**
  * Sign-in page. Creating an account is its own page at /signup — this card only
@@ -30,7 +45,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [remember, setRemember] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(REDIRECT_ERROR)
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleBusy, setGoogleBusy] = useState(false)
@@ -79,6 +94,22 @@ export default function LoginPage() {
     }
   }
 
+  /* The same provider without a window at all: the only path that survives a
+     browser which closes a provider popup before it can hand a result back. */
+  const withGoogleRedirect = async () => {
+    if (busy) return
+    setError('')
+    setNotice('')
+    setRedirecting(true)
+    try {
+      await signInWithOAuthRedirect('google')
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === OAUTH_REDIRECT_CODE) return
+      setError(friendlyError(err))
+      setRedirecting(false)
+    }
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setError('')
@@ -117,7 +148,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell>
+    <AuthShell variant="login">
       <h1 className="text-[26px] font-extrabold leading-tight text-[#1F2329]">
         {mode === 'reset' ? 'Reset your password' : 'Sign in'}
       </h1>
@@ -145,6 +176,15 @@ export default function LoginPage() {
           >
             {googleBusy ? <Loader2 className="h-[18px] w-[18px] animate-spin text-[#6B7280]" /> : <GoogleMark />}
             {redirecting ? 'Continuing in this window…' : googleBusy ? 'Connecting to Google…' : 'Sign in with Google'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void withGoogleRedirect()}
+            disabled={busy}
+            className="mt-2 w-full cursor-pointer text-center text-[11.5px] text-[#8A9099] underline underline-offset-2 transition hover:text-[#4B5563] disabled:cursor-wait disabled:opacity-60"
+          >
+            Google window closing on its own? Continue in this tab
           </button>
 
           <div className="my-5 flex items-center gap-3">
@@ -243,10 +283,6 @@ export default function LoginPage() {
             : mode === 'reset' ? 'Send reset link' : 'Sign in'}
         </button>
       </form>
-
-      <p className="mt-4 text-[11.5px] leading-relaxed text-[#8A9099]">
-        Secured by Firebase Auth. Nothing in the workspace is reachable without signing in.
-      </p>
     </AuthShell>
   )
 }

@@ -30,6 +30,7 @@ import {
   type User,
 } from 'firebase/auth'
 import { auth, ensureUserProfile, fetchUserProfile, patchUserProfile, type UserProfile } from './firebase'
+import { authPersistenceReady } from './firebaseCore'
 
 export const authConfigured = true
 
@@ -60,7 +61,13 @@ export const OAUTH_PROVIDERS: { id: OAuthProvider; label: string; hint: string }
 ]
 
 function providerFor(id: OAuthProvider) {
-  if (id === 'google') return new GoogleAuthProvider()
+  if (id === 'google') {
+    const provider = new GoogleAuthProvider()
+    /* Always show the chooser: a silent re-use of the last account is the
+       "popup opened and vanished" report, with no way to pick another account. */
+    provider.setCustomParameters({ prompt: 'select_account' })
+    return provider
+  }
   if (id === 'github') return new GithubAuthProvider()
   if (id === 'apple') return new FirebaseOAuthProvider('apple.com')
   return new FirebaseOAuthProvider('microsoft.com')
@@ -302,17 +309,70 @@ async function finishOAuth(user: User, authProvider: string): Promise<AuthSessio
   return session
 }
 
-function popupUnavailable(code: string): boolean {
-  return code.includes('popup-blocked')
-    || code.includes('operation-not-supported')
-    || code.includes('web-storage-unsupported')
-    || code.includes('popup-closed-by-user') && code.includes('blocked')
+const REDIRECT_PENDING_KEY = 'sd.oauth.pending'
+const REDIRECT_ERROR_KEY = 'sd.oauth.error'
+
+function markRedirectPending(provider: OAuthProvider) {
+  try {
+    window.sessionStorage.setItem(REDIRECT_PENDING_KEY, provider)
+  } catch {
+    /* storage blocked: the redirect still works, only the message is lost */
+  }
+}
+
+/** The Firebase code a returning redirect failed with, read once and cleared. */
+export function takeOAuthRedirectError(): string | null {
+  try {
+    const code = window.sessionStorage.getItem(REDIRECT_ERROR_KEY)
+    window.sessionStorage.removeItem(REDIRECT_ERROR_KEY)
+    return code
+  } catch {
+    return null
+  }
+}
+
+/** True when a redirect went out and came back without a session (cancel/block). */
+export function takeOAuthRedirectMiss(): boolean {
+  try {
+    const pending = window.sessionStorage.getItem(REDIRECT_PENDING_KEY)
+    window.sessionStorage.removeItem(REDIRECT_PENDING_KEY)
+    return pending !== null
+  } catch {
+    return false
+  }
 }
 
 /**
- * Opens the provider popup and returns the signed-in session. A blocked popup is
- * retried as a redirect instead of failing, and a second click while a window is
- * already open is refused so it cannot cancel the flow in progress.
+ * Errors a redirect can still recover from. A popup that opens and then vanishes —
+ * closed by the browser, by storage partitioning, by a popup blocker or by a
+ * cross-origin-opener policy — belongs here, and the provider chooser is reopened
+ * as a full-page redirect instead of failing the sign-in.
+ *
+ * These four mean the project or the domain is set up wrong: redirecting would
+ * only repeat the failure, so the error goes straight to the page.
+ */
+function redirectCanRecover(code: string): boolean {
+  return !(
+    code.includes('unauthorized-domain')
+    || code.includes('operation-not-allowed')
+    || code.includes('invalid-api-key')
+    || code.includes('argument-error')
+  )
+}
+
+/** Leaves the page for the provider; never returns normally. */
+async function redirectToProvider(provider: OAuthProvider): Promise<never> {
+  markRedirectPending(provider)
+  await signInWithRedirect(auth, providerFor(provider))
+  throw Object.assign(new Error('Continuing in this window…'), { code: OAUTH_REDIRECT_CODE })
+}
+
+/**
+ * Opens the provider popup and returns the signed-in session. If the popup cannot
+ * hand a result back — the common case behind "the Google window opens once and
+ * disappears" — the flow continues as a redirect in this tab, whose result is
+ * completed by `completeRedirectSignIn()` at boot. A second click while a window
+ * is already open is refused so it cannot cancel the flow in progress.
  */
 export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSession> {
   if (oauthInFlight) {
@@ -320,19 +380,33 @@ export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSess
   }
   oauthInFlight = true
   try {
-    let user: User
+    await authPersistenceReady
     try {
       const credential = await signInWithPopup(auth, providerFor(provider))
-      user = credential.user
+      return await finishOAuth(credential.user, provider)
     } catch (error) {
       const code = (error as { code?: string } | null)?.code ?? ''
-      if (!popupUnavailable(code)) throw error
-      /* No usable popup (blocked, sandboxed, or no storage in this context): the
-         redirect keeps the same account chooser and completes on return. */
-      await signInWithRedirect(auth, providerFor(provider))
-      throw Object.assign(new Error('Continuing in this window…'), { code: OAUTH_REDIRECT_CODE })
+      if (!redirectCanRecover(code)) throw error
+      return await redirectToProvider(provider)
     }
-    return await finishOAuth(user, provider)
+  } finally {
+    oauthInFlight = false
+  }
+}
+
+/**
+ * Skips the popup entirely. Offered as a link next to the Google button for
+ * browsers where a provider window never survives, and used when an embedding
+ * context rules popups out.
+ */
+export async function signInWithOAuthRedirect(provider: OAuthProvider): Promise<never> {
+  if (oauthInFlight) {
+    throw Object.assign(new Error('A sign-in window is already open — finish it there.'), { code: 'auth/sign-in-in-progress' })
+  }
+  oauthInFlight = true
+  try {
+    await authPersistenceReady
+    return await redirectToProvider(provider)
   } finally {
     oauthInFlight = false
   }
@@ -343,12 +417,36 @@ export async function signInWithOAuth(provider: OAuthProvider): Promise<AuthSess
  * app decides whether there is a session, so the returning page lands signed in.
  */
 export async function completeRedirectSignIn(): Promise<AuthSession | null> {
+  let pending = false
+  try {
+    pending = window.sessionStorage.getItem(REDIRECT_PENDING_KEY) !== null
+  } catch {
+    pending = false
+  }
   try {
     const credential = await getRedirectResult(auth)
+    if (pending) {
+      try {
+        window.sessionStorage.removeItem(REDIRECT_PENDING_KEY)
+      } catch {
+        /* ignore */
+      }
+    }
     if (!credential?.user) return null
     return await finishOAuth(credential.user, 'google')
-  } catch {
-    /* Nothing to complete, or the provider declined: the login page says so. */
+  } catch (error) {
+    /* The page that sent the visitor to Google is now back: keep why it failed so
+       the login card can explain it instead of silently doing nothing. */
+    const code = (error as { code?: string } | null)?.code
+      ?? (error instanceof Error ? error.message : 'auth/redirect-failed')
+    if (pending) {
+      try {
+        window.sessionStorage.setItem(REDIRECT_ERROR_KEY, code)
+        window.sessionStorage.removeItem(REDIRECT_PENDING_KEY)
+      } catch {
+        /* ignore */
+      }
+    }
     return null
   }
 }
