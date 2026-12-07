@@ -16,12 +16,22 @@ import { fetchWithTimeout } from './_http.js'
 
 export type SupplierId = 'aliexpress' | '1688' | 'cj' | 'alibaba' | 'dsers'
 
+/**
+ * Suppliers the page-reading live search can also answer for. They have no
+ * platform API of ours to sign, so their rows carry these ids instead of an
+ * adapter id — the label always names the supplier the page came from.
+ */
+export type LiveSupplierId =
+  | 'aliexpress' | 'alibaba' | '1688' | 'cj'
+  | 'made-in-china' | 'banggood' | 'lightinthebox' | 'dhgate' | 'temu'
+  | 'global-sources' | 'spocket' | 'zendrop'
+
 export type SourcedProduct = {
   id: string
   title: string
   image: string
   images: string[]
-  supplier: SupplierId
+  supplier: SupplierId | LiveSupplierId
   supplierLabel: string
   price: number
   shipping: number

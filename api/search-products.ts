@@ -11,6 +11,11 @@
  * `users/{uid}/installed_apps`, so the big yellow search only queries the apps the
  * customer actually installed. Apps without a public keyword API still report a
  * catalogue status, so the customer sees which suppliers were scanned.
+ *
+ * When every adapter comes back empty — the usual case until a deployment holds
+ * supplier API keys — the keyword is answered by the page-reading live search
+ * (`_liveSearch.ts`, the same job behind /api/live-search), so this route always
+ * returns real supplier rows for a keyword instead of an empty list.
  */
 
 import { send, readBody, type ApiRequest, type ApiResponse } from './_http.js'
@@ -19,9 +24,57 @@ import { listDocuments } from './_firestore.js'
 import { appMeta } from './_supplierApps.js'
 import {
   SUPPLIERS, searchSupplier,
-  type SupplierId, type SupplierStatus, type SourcedProduct,
+  type LiveSupplierId, type SupplierId, type SupplierStatus, type SourcedProduct,
 } from './_suppliers.js'
+import { runLiveSearch } from './_liveSearch.js'
+import { LIVE_SUPPLIER_NAMES, type LiveRow, type LiveSupplierName } from './_liveParse.js'
 import { rankRows } from '../src/premium/relevance.js'
+
+/** The live page search names its suppliers, the adapters use ids. */
+const LIVE_IDS: Record<LiveSupplierName, LiveSupplierId> = {
+  'AliExpress': 'aliexpress',
+  'Alibaba': 'alibaba',
+  '1688': '1688',
+  'CJ Dropshipping': 'cj',
+  'Made-in-China': 'made-in-china',
+  'Banggood': 'banggood',
+  'LightInTheBox': 'lightinthebox',
+  'DHgate': 'dhgate',
+  'Temu': 'temu',
+  'Global Sources': 'global-sources',
+  'Spocket': 'spocket',
+  'Zendrop': 'zendrop',
+}
+
+/** The live-search supplier that answers for an adapter id, when there is one. */
+const LIVE_NAMES: Partial<Record<SupplierId, LiveSupplierName>> = {
+  aliexpress: 'AliExpress',
+  alibaba: 'Alibaba',
+  '1688': '1688',
+  cj: 'CJ Dropshipping',
+}
+
+/** One live-search row as a sourcing result, keeping every published field as-is. */
+const fromLiveRow = (row: LiveRow): SourcedProduct => {
+  const supplier = LIVE_IDS[row.supplier]
+  const moq = row.moq ? Number(String(row.moq).replace(/[^0-9.]/g, '')) : 0
+  return {
+    id: `${supplier}-${row.id || row.url}`,
+    title: row.title,
+    image: row.image,
+    images: row.image ? [row.image] : [],
+    supplier,
+    supplierLabel: row.supplier,
+    price: row.price,
+    shipping: 0,
+    moq: Number.isFinite(moq) && moq > 0 ? moq : undefined,
+    rating: row.rating,
+    sold: row.sold,
+    variants: [],
+    url: row.url,
+    live: true,
+  }
+}
 
 type Body = {
   q?: string
@@ -119,18 +172,69 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
   }
 
-  const statuses: SupplierStatus[] = [...outcomes.map(outcome => outcome.status), ...extraStatuses]
+  let statuses: SupplierStatus[] = [...outcomes.map(outcome => outcome.status), ...extraStatuses]
+  let finalResults = results
+
+  /* A supplier adapter without its platform key answers with a quiet "catalog"
+     status and no rows, which left this route empty for every keyword. The
+     page-reading live search behind /api/live-search needs no key, so an empty
+     adapter reply falls back to it: the keyword still comes back with products,
+     and each row names the supplier page it was read from. */
+  const liveNames: LiveSupplierName[] = (installedOnly
+    ? targets.map(id => LIVE_NAMES[id])
+    : targets.length === SUPPLIERS.length
+      ? [...LIVE_SUPPLIER_NAMES]
+      : targets.map(id => LIVE_NAMES[id])
+  ).filter((name): name is LiveSupplierName => Boolean(name))
+
+  if (results.length === 0 && liveNames.length > 0) {
+    const live = await runLiveSearch({
+      q: query,
+      supplier: liveNames.length === 1 ? liveNames[0] : 'all',
+    }).catch(() => null)
+
+    if (live) {
+      const allowed = new Set<LiveSupplierName>(liveNames)
+      const seenLive = new Set<string>()
+      const mapped: SourcedProduct[] = []
+      for (const row of live.items) {
+        if (!allowed.has(row.supplier)) continue
+        if (!row.title || !row.url || seenLive.has(row.url)) continue
+        seenLive.add(row.url)
+        mapped.push(fromLiveRow(row))
+      }
+
+      const liveStatuses: SupplierStatus[] = live.statuses
+        .filter(status => allowed.has(status.supplier))
+        .map(status => ({
+          id: LIVE_IDS[status.supplier],
+          label: status.supplier,
+          ok: status.count > 0,
+          mode: status.count > 0 ? 'live' as const : 'catalog' as const,
+          message: status.message,
+          results: status.count,
+        }))
+
+      const relevant = rankRows(mapped, query)
+      if (relevant.length > 0) {
+        finalResults = relevant
+        statuses = [...liveStatuses, ...extraStatuses]
+      } else {
+        statuses = [...statuses, ...liveStatuses.filter(status => status.ok)]
+      }
+    }
+  }
 
   // Mandatory rule: total landed cost (item + shipping) ascending, every supplier
   // mixed together, so the absolute cheapest product is always first.
   const landed = (item: SourcedProduct) => Math.round((item.price + item.shipping) * 100) / 100
-  results.sort((a, b) => landed(a) - landed(b))
+  finalResults.sort((a, b) => landed(a) - landed(b))
 
   send(res, 200, {
     ok: true,
     query,
     installedOnly,
-    results: results.map(item => ({ ...item, priceTotal: landed(item) })),
+    results: finalResults.map(item => ({ ...item, priceTotal: landed(item) })),
     suppliers: statuses,
     liveSuppliers: statuses.filter(status => status.mode === 'live' && status.results > 0).length,
   })
