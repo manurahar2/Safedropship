@@ -195,11 +195,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     if (live) {
       const allowed = new Set<LiveSupplierName>(liveNames)
+      const usable = live.items.filter(row => allowed.has(row.supplier) && row.title && row.url)
+      /* A supplier that answered with only its keyword page is not a product: those
+         rows are dropped unless that page is all the keyword got. */
+      const products = usable.filter(row => !row.collection)
+      const rows = products.length > 0 ? products : usable
       const seenLive = new Set<string>()
       const mapped: SourcedProduct[] = []
-      for (const row of live.items) {
-        if (!allowed.has(row.supplier)) continue
-        if (!row.title || !row.url || seenLive.has(row.url)) continue
+      for (const row of rows) {
+        if (seenLive.has(row.url)) continue
         seenLive.add(row.url)
         mapped.push(fromLiveRow(row))
       }
