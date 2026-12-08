@@ -109,6 +109,12 @@ function madeInChinaUrl(term: string): string {
 const TRENDING_TERMS = ['wireless earbuds', 'phone accessories', 'kitchen gadgets']
 
 /**
+ * Amazon's keyword page, read as plain HTML. The USD preference cookie keeps a
+ * deployment outside the US from being served prices in another currency.
+ */
+const amazonUrl = (term: string) => `https://www.amazon.com/s?k=${plus(term)}`
+
+/**
  * The jobs for one request. Cheap, broad reads come first so a search that runs
  * long still answers for every supplier it can; the deepest page walks come last.
  */
@@ -124,7 +130,9 @@ function planFor(options: LiveSearchOptions): Job[] {
     if (!jobs.some(existing => existing.kind === 'page' && existing.url === job.url)) jobs.push(job)
   }
 
-  /* One page of the sources that publish full keyword results. */
+  /* One page of the sources that publish full keyword results. Amazon answers a
+     plain server read, so it anchors the grid while the readers are still working. */
+  if (wants('Amazon')) pushPage({ kind: 'page', supplier: 'Amazon', url: amazonUrl(term), direct: true })
   if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 1) })
   if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}` })
   if (wants('Banggood')) pushPage({ kind: 'page', supplier: 'Banggood', url: banggoodUrl(term) })
@@ -159,6 +167,7 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
+        ...(/(^|\.)amazon\./.test(new URL(url).hostname) ? { Cookie: 'i18n-prefs=USD' } : {}),
       },
       redirect: 'follow',
       ...(signal ? { signal } : {}),
@@ -198,7 +207,7 @@ async function readFast(
   }
   const controller = new AbortController()
   try {
-    const direct = readPage(url, true, Math.min(timeout, 3500), controller.signal)
+    const direct = readPage(url, true, Math.min(timeout, 6000), controller.signal)
       .then(text => ({ text, rows: parseSupplierPage(supplier, text) }))
       .catch(() => null)
     const reader = readPage(url, false, timeout, controller.signal)
@@ -349,8 +358,11 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
       if (gap) await new Promise(resolve => setTimeout(resolve, gap))
       try {
         /* A tight budget per address: the first products paint from whichever
-           route answers, and a stalled page cannot hold the whole grid back. */
-        const { text, rows } = await readFast(job.supplier, address, 7000, job.direct)
+           route answers, and a stalled page cannot hold the whole grid back.
+           The reader renders AliExpress in about twenty seconds on a cold read,
+           so the cap sits above that instead of cutting a page that would land. */
+        const left = Math.max(4000, deadline - Date.now())
+        const { text, rows } = await readFast(job.supplier, address, Math.min(24_000, left), job.direct)
         if (rows.length > 0) return { supplier: job.supplier, rows, error: '' }
         /* Only a busy reader is worth another read: an empty answer will be the
            same next time, and the index fallback covers it instead. */
@@ -361,7 +373,11 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
         if (!busy) return { supplier: job.supplier, rows: [], error: lastError }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'the supplier did not answer'
-        if (!/busy|429/i.test(lastError)) return { supplier: job.supplier, rows: [], error: lastError }
+        /* A busy reader, a reset socket and a read that used its cap are all worth
+           one more try; an honest 4xx from the site is not. */
+        if (!/busy|429|abort|timeout|timed out|fetch failed|econn|socket/i.test(lastError)) {
+          return { supplier: job.supplier, rows: [], error: lastError }
+        }
       }
     }
   }
@@ -597,8 +613,10 @@ async function readSuppliers(
   const plan = planFor(options)
   const started = Date.now()
   /* A hard budget for the whole read: whatever answered inside it is returned,
-     so the page never waits on the slowest supplier. */
-  const deadline = started + 20_000
+     so the page never waits on the slowest supplier. A keyword search may walk
+     the slow reader pages (its route allows a minute); a trending read is a
+     quick look and keeps the short budget. */
+  const deadline = started + ((options.trending ?? !options.q.trim()) ? 20_000 : 36_000)
 
   const term = (options.trending ?? !options.q.trim()) ? TRENDING_TERMS[0] : options.q.trim()
   const wants = (name: LiveSupplierName) => (options.supplier ?? 'all') === 'all' || options.supplier === name

@@ -15,7 +15,7 @@ export type CollectionId =
 
 export type MarketId = 'USA' | 'UK' | 'Canada' | 'Australia' | 'Europe'
 export type SupplierId =
-  | 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood' | '1688' | 'DHgate' | 'Temu'
+  | 'Amazon' | 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood' | '1688' | 'DHgate' | 'Temu'
   | 'LightInTheBox' | 'Global Sources' | 'CJ Dropshipping' | 'Spocket' | 'Zendrop'
   | 'DSers' | 'China Direct Factories'
 

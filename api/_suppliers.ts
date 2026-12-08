@@ -22,7 +22,7 @@ export type SupplierId = 'aliexpress' | '1688' | 'cj' | 'alibaba' | 'dsers'
  * adapter id — the label always names the supplier the page came from.
  */
 export type LiveSupplierId =
-  | 'aliexpress' | 'alibaba' | '1688' | 'cj'
+  | 'amazon' | 'aliexpress' | 'alibaba' | '1688' | 'cj'
   | 'made-in-china' | 'banggood' | 'lightinthebox' | 'dhgate' | 'temu'
   | 'global-sources' | 'spocket' | 'zendrop'
 

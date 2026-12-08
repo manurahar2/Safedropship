@@ -17,6 +17,7 @@ import type { LiveRow, LiveSupplierName } from './_liveParse.js'
 
 /** The live page search names its suppliers, the adapters use ids. */
 export const LIVE_IDS: Record<LiveSupplierName, LiveSupplierId> = {
+  'Amazon': 'amazon',
   'AliExpress': 'aliexpress',
   'Alibaba': 'alibaba',
   '1688': '1688',

@@ -19,8 +19,10 @@ import ProductImage from './ProductImage'
 
 /** After this long with no cards, the page stops waiting on a skeleton grid. */
 const SLOW_AFTER_MS = 1500
-/** Hard budget for one read: whatever arrived is what the seller sees. */
-const READ_BUDGET_MS = 12000
+/** Hard budget for one read: whatever arrived is what the seller sees. The
+ *  reader renders an AliExpress keyword page in about twenty seconds, so the
+ *  budget sits above that; streaming rows paint long before it is reached. */
+const READ_BUDGET_MS = 45000
 /** The same budget in the words the page uses, so the copy cannot drift. */
 const READ_BUDGET_SEC = READ_BUDGET_MS / 1000
 
@@ -482,6 +484,7 @@ export default function SearchView() {
 
 /** The ten sources the dropdown offers, in the order the seller expects them. */
 const SOURCE_OPTIONS: { id: SupplierId; label: string }[] = [
+  { id: 'Amazon', label: 'Amazon' },
   { id: 'AliExpress', label: 'AliExpress' },
   { id: 'Alibaba', label: 'Alibaba' },
   { id: '1688', label: '1688' },
