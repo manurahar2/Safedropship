@@ -275,15 +275,19 @@ async function runIndexWave(
   const combined = await readIndexQuery(query, deadline)
   const outcomes = targets.map(target => indexOutcome(target, combined, term))
 
-  /* The combined query costs one read and usually covers several suppliers; the
-     ones it missed get their own query, a few at a time, so the allowance lasts. */
-  const missed = targets.filter((_, index) => outcomes[index].rows.length === 0).slice(0, 3)
-  await Promise.all(missed.map(async target => {
-    if (Date.now() + 5000 > deadline) return
-    const entries = await readIndexQuery(`site:${target.route.host} ${term}`, deadline)
-    const answer = indexOutcome(target, entries, term)
-    if (answer.rows.length > 0) outcomes[targets.indexOf(target)] = answer
-  }))
+  /* The combined query covers most suppliers, but a big OR list drowns the
+     quieter domains, so every supplier it missed gets its own query — four at a
+     time, and only while there is budget left, so the run still finishes. */
+  const missed = targets.filter((_, index) => outcomes[index].rows.length === 0)
+  for (let start = 0; start < missed.length; start += 4) {
+    if (Date.now() + 5000 > deadline) break
+    const batch = missed.slice(start, start + 4)
+    await Promise.all(batch.map(async target => {
+      const entries = await readIndexQuery(`site:${target.route.host} ${term}`, deadline)
+      const answer = indexOutcome(target, entries, term)
+      if (answer.rows.length > 0) outcomes[targets.indexOf(target)] = answer
+    }))
+  }
 
   return outcomes
 }
@@ -296,12 +300,17 @@ async function readIndexQuery(query: string, deadline: number): Promise<IndexEnt
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
   ]) {
     if (Date.now() + 5000 > deadline) break
-    try {
-      const text = await readPage(endpoint, false, 6000)
-      entries = parseSearchIndex(text)
-      if (entries.length > 0) return entries
-    } catch {
-      /* Try the other endpoint, or report the supplier as unread. */
+    /* The index answers a plain server read in about a second, which costs no
+       reader allowance, so it is asked directly first and through the reader
+       only when the direct read is blocked or empty. */
+    for (const direct of [true, false]) {
+      try {
+        const text = await readPage(endpoint, direct, 6000)
+        entries = parseSearchIndex(text)
+        if (entries.length > 0) return entries
+      } catch {
+        /* The next route, or the supplier is reported as unread. */
+      }
     }
   }
   return entries
