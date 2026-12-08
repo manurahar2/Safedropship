@@ -141,7 +141,7 @@ export default function Landing() {
       { label: 'Stock Buffer', action: () => scrollToSection('shield') },
     ] },
     { h: 'Platform', links: [
-      { label: 'Pricing', action: () => navigate('/subscribe') },
+      { label: 'Pricing', action: () => (signedIn ? navigate('/subscribe') : scrollToSection('pricing')) },
       { label: 'Supplier portal', action: () => scrollToSection('features') },
       { label: 'Apps & extensions', action: () => navigate('/apps') },
       { label: 'Resources & FAQ', action: () => scrollToSection('faq') },
