@@ -1,17 +1,15 @@
 import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import RequireAuth from './components/RequireAuth'
 import SubscriptionGate from './components/SubscriptionGate'
 
 /* Every route is its own chunk: a phone on 3G opening /search downloads the
-   results page and nothing else — not the login card, the admin console, the
-   analytics suite or the supplier workspace. */
+   results page and nothing else — not the login card, the admin console or the
+   supplier workspace. */
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const SignupPage = lazy(() => import('./pages/SignupPage'))
 const Landing = lazy(() => import('./pages/Landing'))
-const Workspace = lazy(() => import('./pages/Workspace'))
 const ProductIntelligence = lazy(() => import('./pages/ProductIntelligence'))
-const AdminPanel = lazy(() => import('./pages/AdminPanel'))
 const AdminConsolePage = lazy(() => import('./pages/AdminConsolePage'))
 const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'))
 const AppMarketplacePage = lazy(() => import('./pages/AppMarketplacePage'))
@@ -33,6 +31,28 @@ function BootSplash() {
         <span className="sd-boot-line sd-boot-short" />
       </div>
       <span className="sd-boot-text">Opening SafeDropship…</span>
+    </div>
+  )
+}
+
+/** A mistyped address says so instead of silently landing on the login card.
+ *  (The SPA rewrite still answers 200 — only assets and APIs return real 404s.) */
+function NotFound() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-navy-900 px-6 text-center text-white">
+      <p className="text-[11px] font-bold uppercase tracking-[0.3em] text-slate-500">404</p>
+      <h1 className="text-2xl font-extrabold">This page does not exist</h1>
+      <p className="max-w-md text-sm text-slate-400">
+        The address you opened is not part of SafeDropship. It may have been renamed or removed.
+      </p>
+      <div className="mt-2 flex flex-wrap justify-center gap-2">
+        <Link to="/dashboard" className="rounded-lg maroon-btn px-4 py-2.5 text-xs font-bold text-white">
+          Open dashboard
+        </Link>
+        <Link to="/" className="rounded-lg border border-glassborder px-4 py-2.5 text-xs font-bold text-white hover:bg-white/5">
+          Sign in
+        </Link>
+      </div>
     </div>
   )
 }
@@ -60,6 +80,7 @@ export default function AppRoutes() {
         {/* Seller Central's return trip lands here: a signed-out session must
             still see the result, so this page sits outside RequireAuth. */}
         <Route path="/amazon-connected" element={<AmazonConnectedPage />} />
+        {/* The owner console itself sends non-owner accounts to their dashboard. */}
         <Route path="/admin" element={<RequireAuth><AdminConsolePage /></RequireAuth>} />
         <Route path="/apps" element={<RequireAuth><AppMarketplacePage /></RequireAuth>} />
         <Route path="/my-installed-apps" element={<RequireAuth><MyInstalledAppsPage /></RequireAuth>} />
@@ -70,11 +91,16 @@ export default function AppRoutes() {
         <Route path="/dashboard" element={<RequireAuth><PremiumApp /></RequireAuth>} />
         <Route path="/search" element={<RequireAuth><SearchPage /></RequireAuth>} />
         <Route path="/dashboard/product/:id" element={<RequireAuth><ProductIntelligence /></RequireAuth>} />
-        <Route path="/dashboard/admin" element={<RequireAuth><AdminPanel /></RequireAuth>} />
-        <Route path="/app" element={<RequireAuth><Workspace /></RequireAuth>} />
-        <Route path="/app/pricing" element={<RequireAuth><Workspace initialView="billing" /></RequireAuth>} />
-        <Route path="/pricing" element={<RequireAuth><Workspace initialView="billing" /></RequireAuth>} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* One owner console, not two: the old /dashboard/admin panel was open to
+            every signed-in account and showed invented figures. */}
+        <Route path="/dashboard/admin" element={<Navigate to="/admin" replace />} />
+        <Route path="/dashboard/*" element={<Navigate to="/dashboard" replace />} />
+        {/* Pricing only ever means the plan screen; /app was a shell whose sections
+            all said "coming soon", so it opens the real workspace. */}
+        <Route path="/pricing" element={<Navigate to="/subscribe" replace />} />
+        <Route path="/app" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/app/pricing" element={<Navigate to="/subscribe" replace />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </Suspense>
   )

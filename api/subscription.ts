@@ -109,7 +109,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     workspacePlan: PLANS[plan].workspacePlan,
   })
   if (!saved) {
-    send(res, 503, { ok: false, error: 'The subscription could not be saved. Check the service account.' })
+    // A deployment without FIREBASE_SERVICE_ACCOUNT_JSON cannot write Firestore.
+    // Say that to the customer in words they can act on — never expose config names.
+    send(res, 503, {
+      ok: false,
+      error: 'We could not activate your plan right now. Nothing was charged — try again in a minute, or email support@safedropship.com and we will set it up for you.',
+    })
     return
   }
 

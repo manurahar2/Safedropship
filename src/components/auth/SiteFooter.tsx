@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, Globe2, Shield } from 'lucide-react'
+import { Shield } from 'lucide-react'
 import { PRIMARY, YEAR } from '../../data/authUi'
 import LegalModal from '../LegalModal'
 
@@ -43,8 +43,6 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   },
 ]
 
-const SOCIALS = ['Facebook', 'Instagram', 'YouTube', 'LinkedIn']
-
 /** The long footer CJdropshipping closes its pages with: link columns, legal, locale. */
 export default function SiteFooter() {
   const [policy, setPolicy] = useState<'terms' | 'privacy' | null>(null)
@@ -64,18 +62,6 @@ export default function SiteFooter() {
               Account-safe global dropshipping: vetted suppliers, blind-safe fulfilment and
               live tracking from one workspace.
             </p>
-            <div className="mt-5 flex items-center gap-2">
-              {SOCIALS.map(label => (
-                <span
-                  key={label}
-                  title={label}
-                  aria-label={label}
-                  className="flex h-8 cursor-pointer items-center justify-center rounded-full bg-white/10 px-3 text-[11px] font-semibold text-white/80 transition hover:bg-white/20 hover:text-white"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
@@ -105,11 +91,6 @@ export default function SiteFooter() {
             <button type="button" onClick={() => setPolicy('privacy')} className="cursor-pointer transition hover:text-white">
               Privacy Policy
             </button>
-            <span className="flex items-center gap-1.5">
-              <Globe2 className="h-3.5 w-3.5" />
-              English · USD
-              <ChevronDown className="h-3 w-3" />
-            </span>
           </div>
         </div>
       </div>

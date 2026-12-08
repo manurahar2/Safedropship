@@ -117,6 +117,37 @@ export default function Landing() {
     { h: 'Dual-Language Order Lock', d: 'Chinese, Korean and Japanese suppliers receive the same no-invoice instruction they must confirm.' },
   ]
 
+  const scrollToSection = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+  /* Footer links go somewhere real: the catalogue, the compliance section, the
+     workspace view they name, or the plan screen. */
+  const footerColumns = [
+    { h: 'Marketplace', links: [
+      { label: 'All 14 categories', action: () => scrollToSection('catalog') },
+      { label: 'Featured products', action: () => scrollToSection('catalog') },
+      { label: 'Profit calculator', action: () => scrollToSection('roi') },
+      { label: 'Customer reviews', action: () => scrollToSection('reviews') },
+    ] },
+    { h: 'Workspace', links: [
+      { label: 'My Products', action: () => navigate('/dashboard?v=my-products') },
+      { label: 'Cart', action: () => navigate('/dashboard?v=cart') },
+      { label: 'Orders', action: () => navigate('/dashboard?v=orders') },
+      { label: 'Wallet', action: () => navigate('/dashboard?v=wallet') },
+    ] },
+    { h: 'Compliance', links: [
+      { label: 'Blind Shipping', action: () => scrollToSection('shield') },
+      { label: 'Dual-Language Lock', action: () => scrollToSection('shield') },
+      { label: 'Tracking Gatekeeper', action: () => scrollToSection('shield') },
+      { label: 'Stock Buffer', action: () => scrollToSection('shield') },
+    ] },
+    { h: 'Platform', links: [
+      { label: 'Pricing', action: () => navigate('/subscribe') },
+      { label: 'Supplier portal', action: () => scrollToSection('features') },
+      { label: 'Apps & extensions', action: () => navigate('/apps') },
+      { label: 'Resources & FAQ', action: () => scrollToSection('faq') },
+    ] },
+  ]
+
   const navLinks = [
     { label: 'Marketplace', action: () => document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' }) },
     { label: 'Sourcing', action: () => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' }) },
@@ -221,7 +252,7 @@ export default function Landing() {
       </main>
 
       {/* ROI calculator */}
-      <section className="py-16 max-w-[1400px] mx-auto px-4 lg:px-6">
+      <section id="roi" className="py-16 max-w-[1400px] mx-auto px-4 lg:px-6 scroll-mt-20">
         <div className="text-center mb-8">
           <h2 className="text-3xl lg:text-4xl font-extrabold">Live Profit & ROI Calculator</h2>
           <p className="text-slate-400 mt-3">See what SafeDropship automates for you — adjust the sliders.</p>
@@ -406,7 +437,7 @@ export default function Landing() {
                     <li key={feature} className="flex items-start gap-2 text-[12.5px] text-slate-300"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />{feature}</li>
                   ))}
                 </ul>
-                <button onClick={() => (signedIn ? navigate('/dashboard?section=settings') : openAuth('seller', 'signup'))} className={`mt-6 w-full py-2.5 rounded-lg font-semibold text-sm transition ${popular ? 'maroon-btn text-white' : 'border border-glassborder hover:bg-white/5'}`}>
+                <button onClick={() => (signedIn ? navigate('/subscribe') : openAuth('seller', 'signup'))} className={`mt-6 w-full py-2.5 rounded-lg font-semibold text-sm transition ${popular ? 'maroon-btn text-white' : 'border border-glassborder hover:bg-white/5'}`}>
                   {plan.id === 'free' ? 'Start Free' : `Choose ${plan.name}`}
                 </button>
               </div>
@@ -416,7 +447,7 @@ export default function Landing() {
       </section>
 
       {/* FAQ */}
-      <section className="py-16 bg-navy-950/40">
+      <section id="faq" className="py-16 bg-navy-950/40 scroll-mt-20">
         <div className="max-w-3xl mx-auto px-4 lg:px-6">
           <h2 className="text-3xl font-extrabold text-center mb-6">Frequently Asked Questions</h2>
           <div className="space-y-3">
@@ -459,16 +490,15 @@ export default function Landing() {
             <div className="mt-3 text-xs text-emerald-400">All 24/7 cloud nodes operational</div>
             <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500"><MapPin className="w-3 h-3" /> Shenzhen · Yiwu · Tiruppur · Seoul</div>
           </div>
-          {[
-            { h: 'Marketplace', links: ['All 14 categories', 'Factories', 'Brands', 'Community'] },
-            { h: 'Workspace', links: ['My Products', 'Cart', 'Orders', 'Revenue & Profit Analytics'] },
-            { h: 'Compliance', links: ['Blind Shipping', 'Dual-Language Lock', 'Tracking Gatekeeper', 'Stock Buffer'] },
-            { h: 'Platform', links: ['Pricing', 'Supplier Portal', 'Apps', 'System Status'] },
-          ].map(column => (
+          {footerColumns.map(column => (
             <div key={column.h}>
               <div className="font-semibold mb-3">{column.h}</div>
               <ul className="space-y-2 text-slate-400">
-                {column.links.map(link => <li key={link} className="hover:text-white cursor-pointer">{link}</li>)}
+                {column.links.map(link => (
+                  <li key={link.label}>
+                    <button type="button" onClick={link.action} className="transition hover:text-white">{link.label}</button>
+                  </li>
+                ))}
               </ul>
             </div>
           ))}

@@ -182,7 +182,7 @@ export default function HeroConsole({ onPickCategory }: { onPickCategory: (slug:
             ))}
           </div>
           <div className="mt-2.5 flex items-center gap-1.5 text-[10px] text-slate-500">
-            <Sparkles className="w-3 h-3 text-maroon-500" /> 1,284 parcels cleared the valid-tracking gatekeeper today
+            <Sparkles className="w-3 h-3 text-maroon-500" /> Every parcel clears the valid-tracking gatekeeper before it ships
           </div>
         </div>
       </div>

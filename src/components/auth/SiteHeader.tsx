@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ChevronDown, Globe2, Shield } from 'lucide-react'
+import { Shield } from 'lucide-react'
 import { PRIMARY } from '../../data/authUi'
 
 const NAV = [
@@ -38,12 +38,6 @@ export default function SiteHeader({ variant }: { variant: 'login' | 'signup' })
         </nav>
 
         <div className="ml-auto flex items-center gap-2.5 sm:gap-3">
-          <span className="hidden cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] font-medium text-[#4B5563] transition hover:bg-[#F6F7F9] sm:flex">
-            <Globe2 className="h-3.5 w-3.5" />
-            English · USD
-            <ChevronDown className="h-3 w-3" />
-          </span>
-
           {variant === 'login' ? (
             <>
               <Link

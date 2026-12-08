@@ -13,7 +13,7 @@
     { "source": "/api/amazon/:route", "destination": "/api/amazon?route=:route" },
     { "source": "/api/suppliers/oauth/:route", "destination": "/api/suppliers?route=:route" },
     { "source": "/api/subscription/:route", "destination": "/api/subscription?route=:route" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|products/|media/|favicon|icons[.]svg|robots[.]txt|sitemap[.]xml|manifest[.]webmanifest).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

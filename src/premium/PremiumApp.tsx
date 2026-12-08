@@ -97,9 +97,22 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
   useLiteAttribute()
   /* A dashboard section opened from the results page carries its name in `?v=`,
      so the URL and the visible page never disagree. */
-  const [view, setView] = useState(() => new URLSearchParams(window.location.search).get('v') ?? initialView)
+  const [view, setView] = useState(() => { const params = new URLSearchParams(window.location.search); return params.get('v') ?? params.get('section') ?? initialView })
   const [rail, setRail] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  /* The address bar owns the section: a pasted `?v=` link, an older `?section=`
+     link and a back/forward press all open the section they name instead of
+     dropping the customer on the dashboard home. Adjusted during render, so the
+     pane never paints the previous section for a frame. */
+  const routeView = location.pathname === '/search'
+    ? null
+    : new URLSearchParams(location.search).get('v') ?? new URLSearchParams(location.search).get('section')
+  const [lastRouteView, setLastRouteView] = useState<string | null>(routeView)
+  if (routeView !== null && routeView !== lastRouteView) {
+    setLastRouteView(routeView)
+    if (routeView !== view) setView(routeView)
+  }
+
   const [query, setQuery] = useState(initialQuery)
   const [searchTick, setSearchTick] = useState(0)
   const [searchBusy, setSearchBusy] = useState(false)
@@ -168,7 +181,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
     setMobileOpen(false)
     window.setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 0)
     /* Leaving the results route keeps the address bar truthful. */
-    if (location.pathname === '/search' && next !== 'search') {
+    if ((location.pathname === '/search' || location.pathname === '/dashboard') && next !== 'search') {
       navigate(`/dashboard?v=${encodeURIComponent(next)}`, { replace: true })
     }
   }, [navigate, location.pathname])

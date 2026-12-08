@@ -1,0 +1,18 @@
+{
+  "name": "SafeDropship",
+  "short_name": "SafeDropship",
+  "description": "Account-safe global dropshipping, B2B sourcing and FBA automation marketplace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
