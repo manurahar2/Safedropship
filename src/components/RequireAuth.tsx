@@ -94,7 +94,7 @@ export default function RequireAuth({ children }: { children: React.ReactNode })
   if (status === 'blocked') return <Suspended email={email} />
   if (status === 'denied') {
     const target = `${location.pathname}${location.search}`
-    return <Navigate to={`/?next=${encodeURIComponent(target)}`} replace />
+    return <Navigate to={`/login?next=${encodeURIComponent(target)}`} replace />
   }
   return <>{children}</>
 }

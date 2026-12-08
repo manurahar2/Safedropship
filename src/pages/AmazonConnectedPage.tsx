@@ -214,7 +214,7 @@ export default function AmazonConnectedPage() {
         {!checking && !signedIn && connected && (
           <p className="mt-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] leading-snug text-slate-600">
             Your sign-in session has ended in this browser. The store is still connected to your account —{' '}
-            <Link to="/" className="font-bold text-slate-900 underline">sign in again</Link> to use it.
+            <Link to="/login" className="font-bold text-slate-900 underline">sign in again</Link> to use it.
           </p>
         )}
 

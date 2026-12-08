@@ -68,7 +68,7 @@ const contentScript = `/* SafeDropship 1-Click Import — injected on supplier p
       chrome.storage.sync.get({ appUrl: 'https://safedropship.vercel.app' }, function (settings) {
         var base = String(settings.appUrl || '').replace(/\\/+$/, '');
         if (!/^https?:\\/\\//.test(base)) base = 'https://safedropship.vercel.app';
-        var target = base + '/dashboard?section=importer&importUrl=' + encodeURIComponent(location.href);
+        var target = base + '/dashboard?v=import-list&importUrl=' + encodeURIComponent(location.href);
         window.open(target, '_blank', 'noopener');
         button.disabled = false;
         button.textContent = 'Import to SafeDropship';
@@ -165,7 +165,7 @@ const popupScript = `/* SafeDropship popup: saves the workspace URL and imports 
       var tab = tabs && tabs[0];
       if (!tab || !tab.url) { status.textContent = 'No active page found.'; return; }
       chrome.storage.sync.set({ appUrl: baseUrl() });
-      var target = baseUrl() + '/dashboard?section=importer&importUrl=' + encodeURIComponent(tab.url);
+              var target = baseUrl() + '/dashboard?v=import-list&importUrl=' + encodeURIComponent(tab.url);
       window.open(target, '_blank', 'noopener');
       status.textContent = 'Opened in SafeDropship.';
     });

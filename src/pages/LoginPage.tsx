@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { apiService, type Role } from '../data/apiService'
 import {
@@ -33,6 +33,10 @@ const REDIRECT_ERROR = (() => {
  */
 export default function LoginPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  /* Bounced here from a protected address: come back to it after signing in. */
+  const requested = params.get('next')
+  const nextPath = requested && requested.startsWith('/') && !requested.startsWith('//') ? requested : '/dashboard'
   const [mode, setMode] = useState<Mode>('login')
   /* A remembered email is there on the first paint, before any password box. */
   const [email, setEmail] = useState(() => {
@@ -53,8 +57,8 @@ export default function LoginPage() {
 
   /* Someone who already holds a session never sees this page. */
   useEffect(() => {
-    if (readSession()) navigate('/dashboard', { replace: true })
-  }, [navigate])
+    if (readSession()) navigate(nextPath, { replace: true })
+  }, [navigate, nextPath])
 
   const busy = loading || googleBusy || redirecting
 
@@ -73,7 +77,7 @@ export default function LoginPage() {
       role: (meta?.role as Role) ?? 'seller',
       company: meta?.company,
     })
-    navigate('/dashboard', { replace: true })
+    navigate(nextPath, { replace: true })
   }
 
   const withGoogle = async () => {

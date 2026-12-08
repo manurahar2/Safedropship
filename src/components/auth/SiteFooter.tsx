@@ -8,37 +8,37 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
   {
     title: 'Source',
     links: [
-      { label: 'Trending products', href: '#products' },
-      { label: 'Supplier network', href: '#network' },
-      { label: 'Landed-cost calculator', href: '#why' },
-      { label: 'Category catalogue', href: '#products' },
+      { label: 'Trending products', href: '/#catalog' },
+      { label: 'Supplier network', href: '/#features' },
+      { label: 'Landed-cost calculator', href: '/#roi' },
+      { label: 'Category catalogue', href: '/#catalog' },
     ],
   },
   {
     title: 'Fulfillment',
     links: [
-      { label: 'Global warehouses', href: '#fulfillment' },
-      { label: 'Blind-safe packaging', href: '#blind' },
-      { label: 'Carrier network', href: '#network' },
-      { label: 'Order tracking', href: '#faq' },
+      { label: 'Global warehouses', href: '/#features' },
+      { label: 'Blind-safe packaging', href: '/#shield' },
+      { label: 'Carrier network', href: '/#shield' },
+      { label: 'Order tracking', href: '/#faq' },
     ],
   },
   {
     title: 'Platform',
     links: [
-      { label: 'Store connections', href: '#stores' },
-      { label: 'Policy sanitizer', href: '#why' },
-      { label: 'Disputes & refunds', href: '#faq' },
-      { label: 'Pricing', href: '#faq' },
+      { label: 'Store connections', href: '/#features' },
+      { label: 'Policy sanitizer', href: '/#shield' },
+      { label: 'Disputes & refunds', href: '/#faq' },
+      { label: 'Pricing', href: '/#pricing' },
     ],
   },
   {
     title: 'Company',
     links: [
-      { label: 'Why SafeDropship', href: '#why' },
-      { label: 'Help center', href: '#support' },
-      { label: 'Sourcing guides', href: '#support' },
-      { label: 'Contact', href: '#support' },
+      { label: 'Why SafeDropship', href: '/#shield' },
+      { label: 'Help center', href: '/#faq' },
+      { label: 'Sourcing guides', href: '/#features' },
+      { label: 'Contact', href: 'mailto:support@safedropship.com' },
     ],
   },
 ]

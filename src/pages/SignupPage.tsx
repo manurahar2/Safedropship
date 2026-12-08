@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { apiService, type Role } from '../data/apiService'
 import {
@@ -30,6 +30,10 @@ const REDIRECT_ERROR = (() => {
 
 export default function SignupPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  /* Signing up from a protected address lands on that address, not the dashboard. */
+  const requested = params.get('next')
+  const nextPath = requested && requested.startsWith('/') && !requested.startsWith('//') ? requested : '/dashboard'
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -41,8 +45,8 @@ export default function SignupPage() {
 
   /* Someone who already holds a session never sees this page. */
   useEffect(() => {
-    if (readSession()) navigate('/dashboard', { replace: true })
-  }, [navigate])
+    if (readSession()) navigate(nextPath, { replace: true })
+  }, [navigate, nextPath])
 
   const busy = loading || googleBusy || redirecting
 
@@ -61,7 +65,7 @@ export default function SignupPage() {
       role: (meta?.role as Role) ?? 'seller',
       company: meta?.company,
     })
-    navigate('/dashboard', { replace: true })
+    navigate(nextPath, { replace: true })
   }
 
   const withGoogle = async () => {
@@ -141,7 +145,7 @@ export default function SignupPage() {
 
       <p className="mt-2 text-[13px] text-[#6B7280]">
         Already have an account?{' '}
-        <Link to="/" className="cursor-pointer font-semibold text-[#F4511E] hover:underline">
+        <Link to="/login" className="cursor-pointer font-semibold text-[#F4511E] hover:underline">
           Log in here
         </Link>
       </p>

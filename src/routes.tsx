@@ -4,8 +4,8 @@ import RequireAuth from './components/RequireAuth'
 import SubscriptionGate from './components/SubscriptionGate'
 
 /* Every route is its own chunk: a phone on 3G opening /search downloads the
-   results page and nothing else — not the login card, the admin console or the
-   supplier workspace. */
+   results page and nothing else — not the landing page, the admin console or
+   the supplier workspace. */
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const SignupPage = lazy(() => import('./pages/SignupPage'))
 const Landing = lazy(() => import('./pages/Landing'))
@@ -35,8 +35,9 @@ function BootSplash() {
   )
 }
 
-/** A mistyped address says so instead of silently landing on the login card.
- *  (The SPA rewrite still answers 200 — only assets and APIs return real 404s.) */
+/** A mistyped address says so instead of silently landing on the home page.
+ *  Direct loads are answered by public/404.html with a real 404; this covers a
+ *  miss inside an already-loaded tab. */
 function NotFound() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-navy-900 px-6 text-center text-white">
@@ -46,10 +47,10 @@ function NotFound() {
         The address you opened is not part of SafeDropship. It may have been renamed or removed.
       </p>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
-        <Link to="/dashboard" className="rounded-lg maroon-btn px-4 py-2.5 text-xs font-bold text-white">
-          Open dashboard
+        <Link to="/" className="rounded-lg maroon-btn px-4 py-2.5 text-xs font-bold text-white">
+          Back to home
         </Link>
-        <Link to="/" className="rounded-lg border border-glassborder px-4 py-2.5 text-xs font-bold text-white hover:bg-white/5">
+        <Link to="/login" className="rounded-lg border border-glassborder px-4 py-2.5 text-xs font-bold text-white hover:bg-white/5">
           Sign in
         </Link>
       </div>
@@ -65,17 +66,19 @@ const discovery = (tab: 'high-demanding' | 'top-trending' | 'top-rated') => (
   </RequireAuth>
 )
 
-/* The login and signup pages are the door: every workspace route sits behind
-   RequireAuth, so a signed-out visitor can reach nothing but those two cards
-   (and the password reset form they link to). */
+/* The landing page is public so a visitor can read the catalogue, the pricing
+   and the compliance story before making an account. Everything that needs a
+   session sits behind RequireAuth, and /login is the one door back in. */
 export default function AppRoutes() {
   return (
     <Suspense fallback={<BootSplash />}>
       <Routes>
-        <Route path="/" element={<LoginPage />} />
+        <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/welcome" element={<RequireAuth><Landing /></RequireAuth>} />
+        {/* The marketing page used to live behind auth at /welcome. */}
+        <Route path="/welcome" element={<Navigate to="/" replace />} />
         <Route path="/subscribe" element={<RequireAuth><SubscribePage /></RequireAuth>} />
         {/* Seller Central's return trip lands here: a signed-out session must
             still see the result, so this page sits outside RequireAuth. */}

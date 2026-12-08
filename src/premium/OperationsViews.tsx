@@ -55,7 +55,15 @@ export function ImportListView() {
   const [editorErrors, setEditorErrors] = useState<string[]>([])
   const [editorPricing, setEditorPricing] = useState(false)
   const [pricingOpen, setPricingOpen] = useState(false)
-  const [urlDraft, setUrlDraft] = useState('')
+  /* The Chrome extension (and any shared link) opens My Imports with the
+     supplier page in `importUrl`; the box is pre-filled from it on first paint. */
+  const [urlDraft, setUrlDraft] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('importUrl') ?? ''
+    } catch {
+      return ''
+    }
+  })
   const [urlBusy, setUrlBusy] = useState(false)
   const [rule] = usePricingRule()
   const { stores } = useStoreConnections()

@@ -114,7 +114,7 @@ export default function DiscoveryPage({ tab, notify = () => undefined }: { tab: 
           <h1 className="flex items-center gap-2 text-2xl font-bold"><Icon className="h-6 w-6 text-maroon-500" /> {meta.title}</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">{meta.sub}</p>
         </div>
-        <button onClick={() => navigate('/dashboard?section=importer')} className="flex items-center gap-1.5 rounded-lg border border-glassborder px-3 py-2 text-xs font-semibold hover:bg-white/5">
+        <button onClick={() => navigate('/search')} className="flex items-center gap-1.5 rounded-lg border border-glassborder px-3 py-2 text-xs font-semibold hover:bg-white/5">
           <Search className="h-3.5 w-3.5" /> Keyword search
         </button>
       </div>

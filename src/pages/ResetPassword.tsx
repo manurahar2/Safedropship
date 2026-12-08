@@ -92,8 +92,8 @@ export default function ResetPassword() {
             <p className="text-sm text-slate-300">
               This reset link is invalid or has expired. Request a fresh email from the login screen.
             </p>
-            <Link to="/" className="block rounded-lg maroon-btn px-4 py-2.5 text-center text-sm font-semibold text-white">
-              Back to SafeDropship
+            <Link to="/login" className="block rounded-lg maroon-btn px-4 py-2.5 text-center text-sm font-semibold text-white">
+              Back to sign in
             </Link>
           </div>
         )}
@@ -144,7 +144,7 @@ export default function ResetPassword() {
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> Password updated.
               {mode === 'code' ? ' Log in with your new password.' : ' You can keep using this session.'}
             </div>
-            <Link to={mode === 'code' ? '/' : '/dashboard'} className="block rounded-lg maroon-btn px-4 py-2.5 text-center text-sm font-semibold text-white">
+            <Link to={mode === 'code' ? '/login' : '/dashboard'} className="block rounded-lg maroon-btn px-4 py-2.5 text-center text-sm font-semibold text-white">
               {mode === 'code' ? 'Back to sign in' : 'Open the dashboard'}
             </Link>
           </div>

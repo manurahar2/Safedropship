@@ -397,7 +397,7 @@ export default function MarketingSections() {
                 Create free account
               </Link>
               <Link
-                to="/"
+                to="/login"
                 className="cursor-pointer rounded-md border border-white/50 px-5 py-3 text-[13.5px] font-bold text-white transition hover:bg-white/10 active:translate-y-[1px]"
               >
                 Sign in

@@ -2,19 +2,20 @@ import { Link } from 'react-router-dom'
 import { Shield } from 'lucide-react'
 import { PRIMARY } from '../../data/authUi'
 
+/* These sections live on the public landing page, so the links carry its path. */
 const NAV = [
-  { label: 'Products', href: '#products' },
-  { label: 'Supplier network', href: '#network' },
-  { label: 'Fulfillment', href: '#fulfillment' },
-  { label: 'Why SafeDropship', href: '#why' },
-  { label: 'FAQ', href: '#faq' },
+  { label: 'Products', href: '/#catalog' },
+  { label: 'Supplier network', href: '/#features' },
+  { label: 'Profit calculator', href: '/#roi' },
+  { label: 'Why SafeDropship', href: '/#shield' },
+  { label: 'FAQ', href: '/#faq' },
 ]
 
 /**
  * The top bar of the login and signup pages, in the shape CJdropshipping uses:
- * brand on the left, the marketplace's sections in the middle, language and the
- * account action on the right. The section links are anchors on the same page, so
- * a signed-out visitor never lands on a route that would bounce them back.
+ * brand on the left, the marketplace's sections in the middle and the account
+ * action on the right. The section links open the public landing page, so a
+ * signed-out visitor never lands on a route that would bounce them back.
  */
 export default function SiteHeader({ variant }: { variant: 'login' | 'signup' }) {
   return (
@@ -57,13 +58,13 @@ export default function SiteHeader({ variant }: { variant: 'login' | 'signup' })
           ) : (
             <>
               <Link
-                to="/"
+                to="/login"
                 className="hidden cursor-pointer rounded-md px-3 py-2 text-[13.5px] font-semibold text-[#33507A] transition hover:text-[#1B2E4B] sm:block"
               >
                 Log in
               </Link>
               <Link
-                to="/"
+                to="/login"
                 className="cursor-pointer rounded-md px-4 py-2 text-[13.5px] font-bold text-white transition hover:brightness-95 active:translate-y-[1px]"
                 style={{ background: PRIMARY }}
               >

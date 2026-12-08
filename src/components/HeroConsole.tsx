@@ -35,6 +35,21 @@ const slides = [
   },
 ]
 
+/* Each shortcut opens the workspace section that actually does that job. */
+const SERVICE_VIEW: Record<string, string> = {
+  'top-selling': 'products',
+  'free-store': 'stores',
+  escrow: 'wallet',
+  prime: 'prime',
+  odm: 'sourcing',
+  blind: 'packaging',
+  pod: 'customization',
+  'fast-shipping': 'shipping-calc',
+  fulfilment: '3pl',
+  'buy-store': 'stores',
+  payment: 'wallet',
+}
+
 const liveDeliveries = [
   { flag: '🇺🇸', text: 'Amazon US · SD-1042 blind-packed in Shenzhen', eta: 'DHL · 3 days' },
   { flag: '🇬🇧', text: 'eBay UK · SD-1044 neutral carton sealed', eta: 'SD Express · 5 days' },
@@ -58,6 +73,11 @@ export default function HeroConsole({ onPickCategory }: { onPickCategory: (slug:
     const id = window.setInterval(() => setTicker(current => (current + 1) % liveDeliveries.length), 3800)
     return () => window.clearInterval(id)
   }, [])
+
+  const openService = (key: string) => {
+    if (key === 'ads') { navigate('/apps'); return }
+    navigate(`/dashboard?v=${SERVICE_VIEW[key] ?? 'products'}`)
+  }
 
   const active = slides[slide]
   const flyout = hovered ? categoryBySlug(hovered) : undefined
@@ -152,7 +172,7 @@ export default function HeroConsole({ onPickCategory }: { onPickCategory: (slug:
             return (
               <button
                 key={service.key}
-                onClick={() => navigate('/dashboard?section=services')}
+                onClick={() => openService(service.key)}
                 className="glass-card rounded-lg px-1.5 py-2.5 flex flex-col items-center gap-1.5 hover:border-maroon-600/50 hover:bg-maroon-700/10 transition group"
                 title={service.sub}
               >

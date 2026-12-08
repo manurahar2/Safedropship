@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "trailingSlash": false,
   "functions": {
     "api/live-search.ts": { "maxDuration": 60 },
     "api/search-products.ts": { "maxDuration": 60 },
@@ -13,7 +14,27 @@
     { "source": "/api/amazon/:route", "destination": "/api/amazon?route=:route" },
     { "source": "/api/suppliers/oauth/:route", "destination": "/api/suppliers?route=:route" },
     { "source": "/api/subscription/:route", "destination": "/api/subscription?route=:route" },
-    { "source": "/((?!api/|assets/|products/|media/|favicon|icons[.]svg|robots[.]txt|sitemap[.]xml|manifest[.]webmanifest).*)", "destination": "/index.html" }
+
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
+    { "source": "/signup", "destination": "/index.html" },
+    { "source": "/reset-password", "destination": "/index.html" },
+    { "source": "/welcome", "destination": "/index.html" },
+    { "source": "/subscribe", "destination": "/index.html" },
+    { "source": "/amazon-connected", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/apps", "destination": "/index.html" },
+    { "source": "/my-installed-apps", "destination": "/index.html" },
+    { "source": "/settings", "destination": "/index.html" },
+    { "source": "/high-demanding", "destination": "/index.html" },
+    { "source": "/top-trending", "destination": "/index.html" },
+    { "source": "/top-rated", "destination": "/index.html" },
+    { "source": "/search", "destination": "/index.html" },
+    { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/dashboard/:path*", "destination": "/index.html" },
+    { "source": "/pricing", "destination": "/index.html" },
+    { "source": "/app", "destination": "/index.html" },
+    { "source": "/app/:path*", "destination": "/index.html" }
   ],
   "headers": [
     {

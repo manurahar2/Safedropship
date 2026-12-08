@@ -37,7 +37,7 @@ export default function SubscribePage() {
       if (cancelled) return
       setSession(active)
       if (!active) {
-        navigate('/?next=%2Fsubscribe', { replace: true })
+        navigate('/login?next=%2Fsubscribe', { replace: true })
         return
       }
       const existing = await loadSubscription()

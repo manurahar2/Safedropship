@@ -1,7 +1,9 @@
 User-agent: *
 Allow: /$
 Allow: /signup
-Allow: /reset-password
+Disallow: /login
+Disallow: /reset-password
+Disallow: /welcome
 Disallow: /dashboard
 Disallow: /admin
 Disallow: /settings

@@ -4,8 +4,8 @@ import { Search, Sparkles } from 'lucide-react'
 
 /**
  * The dashboard's first widget: a big yellow search that scans all five suppliers
- * and shows results strictly cheapest-first. Submitting opens the Products view
- * with the keyword already running.
+ * and shows results strictly cheapest-first. Submitting opens the results page
+ * with the keyword in the URL, so back/forward and refresh keep the search.
  */
 export default function TopSearchBar({ initialQuery = '' }: { initialQuery?: string }) {
   const navigate = useNavigate()
@@ -14,7 +14,7 @@ export default function TopSearchBar({ initialQuery = '' }: { initialQuery?: str
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     const next = query.trim()
-    navigate(`/dashboard?section=importer${next ? `&q=${encodeURIComponent(next)}` : ''}`)
+    navigate(`/search${next ? `?q=${encodeURIComponent(next)}` : ''}`)
   }
 
   return (
