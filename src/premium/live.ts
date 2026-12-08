@@ -434,11 +434,12 @@ async function readThroughProxy(
   supplier: SupplierId | 'all',
   trending: boolean,
   signal?: AbortSignal,
+  force = false,
 ): Promise<{ result: LiveResult | null; note: string }> {
   try {
     const response = await apiFetch('/api/live-search', {
       method: 'POST',
-      body: JSON.stringify({ q: keyword, supplier, trending }),
+      body: JSON.stringify({ q: keyword, supplier, trending, ...(force ? { force: true } : {}) }),
       signal,
     })
     const payload = (await response.json().catch(() => null)) as ProxyPayload | null
@@ -493,12 +494,13 @@ async function readThroughProxyStream(
   trending: boolean,
   onPartial: (items: TrendProduct[], supplier: SupplierId | 'all') => void,
   signal?: AbortSignal,
+  force = false,
 ): Promise<{ result: LiveResult | null; note: string }> {
   let note = ''
   try {
     const response = await apiFetch('/api/live-search', {
       method: 'POST',
-      body: JSON.stringify({ q: keyword, supplier, trending, stream: true }),
+      body: JSON.stringify({ q: keyword, supplier, trending, stream: true, ...(force ? { force: true } : {}) }),
       signal,
     })
     if (!response.ok || !response.body) {
@@ -608,8 +610,8 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   }
 
   const proxy = options.onPartial
-    ? await readThroughProxyStream(keyword, supplier, trending, options.onPartial, options.signal)
-    : await readThroughProxy(keyword, supplier, trending, options.signal)
+    ? await readThroughProxyStream(keyword, supplier, trending, options.onPartial, options.signal, options.force === true)
+    : await readThroughProxy(keyword, supplier, trending, options.signal, options.force === true)
   if (proxy.result) {
     saveCache(cacheKey, proxy.result.items, 'server', proxy.result.pagesRead)
     saveIndex(proxy.result.items)

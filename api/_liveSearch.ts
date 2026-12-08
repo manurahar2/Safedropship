@@ -37,6 +37,9 @@ export type LiveSearchOptions = {
   q: string
   supplier?: LiveSupplierName | 'all'
   trending?: boolean
+  /** Read the supplier pages again instead of replaying the cache or the
+   *  bundled snapshot (what “Refresh results” and the prewarm script ask for). */
+  force?: boolean
 }
 
 export type LiveSearchStatus = {
@@ -459,7 +462,7 @@ export async function runLiveSearch(options: LiveSearchOptions): Promise<LiveSea
   const key = cacheKeyFor(options)
   const ttl = (options.trending ?? !options.q.trim()) ? TTL_TRENDING : TTL_SEARCH
 
-  const cached = await readCached(key, ttl)
+  const cached = options.force ? null : await readCached(key, ttl)
   if (cached) {
     return {
       items: cached.items,
@@ -472,8 +475,9 @@ export async function runLiveSearch(options: LiveSearchOptions): Promise<LiveSea
   }
 
   /* A cold instance has an empty cache; the bundled snapshot (`_prewarmData.ts`)
-     still answers the common keywords without reading a supplier page. */
-  const snapshot = prewarmed(options)
+     still answers the common keywords without reading a supplier page. A forced
+     read skips it too, which is how the snapshot itself is refreshed. */
+  const snapshot = options.force ? null : prewarmed(options)
   if (snapshot) {
     return {
       items: snapshot.items,
@@ -527,7 +531,7 @@ export async function runLiveSearchStream(
   const key = cacheKeyFor(options)
   const ttl = (options.trending ?? !options.q.trim()) ? TTL_TRENDING : TTL_SEARCH
 
-  const cached = await readCached(key, ttl)
+  const cached = options.force ? null : await readCached(key, ttl)
   if (cached) {
     return {
       items: cached.items,
@@ -540,8 +544,9 @@ export async function runLiveSearchStream(
   }
 
   /* A cold instance has an empty cache; the bundled snapshot (`_prewarmData.ts`)
-     still answers the common keywords without reading a supplier page. */
-  const snapshot = prewarmed(options)
+     still answers the common keywords without reading a supplier page. A forced
+     read skips it too, which is how the snapshot itself is refreshed. */
+  const snapshot = options.force ? null : prewarmed(options)
   if (snapshot) {
     return {
       items: snapshot.items,

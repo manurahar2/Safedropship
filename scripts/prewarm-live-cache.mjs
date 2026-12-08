@@ -66,7 +66,9 @@ async function search(token, options) {
     const response = await fetch(`${BASE}/api/live-search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(options),
+      /* Forced: the snapshot this script writes must not be read back from the
+         snapshot already deployed, or the keywords would never refresh. */
+      body: JSON.stringify({ ...options, force: true }),
     })
     const payload = await response.json().catch(() => null)
     if (response.status === 429) {

@@ -25,7 +25,7 @@ import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
 import { runLiveSearch, runLiveSearchStream } from './_liveSearch.js'
 import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
 
-type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean }
+type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean; force?: boolean }
 
 const asSupplier = (value: unknown): LiveSupplierName | 'all' => {
   if (typeof value !== 'string') return 'all'
@@ -46,7 +46,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const supplier = asSupplier(body.supplier ?? (typeof req.query?.supplier === 'string' ? req.query.supplier : 'all'))
   const trending = body.trending === true || req.query?.trending === '1' || req.query?.trending === 'true'
   const stream = body.stream === true || req.query?.stream === '1'
-  const options = { q: query, supplier, trending }
+  /* A forced read ignores the cache and the bundled snapshot: it is what the
+     Refresh button and the snapshot generator ask for. */
+  const force = body.force === true || req.query?.force === '1'
+  const options = { q: query, supplier, trending, force }
 
   if (!trending && query.length < 2) {
     send(res, 400, { ok: false, error: 'Enter at least two characters to search.' })
@@ -56,7 +59,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   /* One account must not spend the reader allowance every seller shares. A
      keyword the shared cache holds is exempt: it answers without a supplier read,
      so the fast repeat search never waits on the budget. */
-  if (!(await isCachedKeyword(options))) {
+  if (force || !(await isCachedKeyword(options))) {
     const quota = await takeSearch(user.uid)
     if (!quota.allowed) {
       res.setHeader('Retry-After', String(quota.retryAfterSeconds))
