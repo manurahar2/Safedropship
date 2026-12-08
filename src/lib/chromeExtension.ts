@@ -65,9 +65,9 @@ const contentScript = `/* SafeDropship 1-Click Import — injected on supplier p
     button.addEventListener('click', function () {
       button.disabled = true;
       button.textContent = 'Opening SafeDropship…';
-      chrome.storage.sync.get({ appUrl: 'https://safedropship.vercel.app' }, function (settings) {
+      chrome.storage.sync.get({ appUrl: 'https://www.safedropship.com' }, function (settings) {
         var base = String(settings.appUrl || '').replace(/\\/+$/, '');
-        if (!/^https?:\\/\\//.test(base)) base = 'https://safedropship.vercel.app';
+        if (!/^https?:\\/\\//.test(base)) base = 'https://www.safedropship.com';
         var target = base + '/dashboard?v=import-list&importUrl=' + encodeURIComponent(location.href);
         window.open(target, '_blank', 'noopener');
         button.disabled = false;
@@ -129,7 +129,7 @@ const popupHtml = `<!doctype html>
     <h1>SafeDropship Import</h1>
     <p>Open a product on AliExpress, 1688, Alibaba, CJ Dropshipping or DSers, then import it in one click.</p>
     <label for="appUrl">Workspace URL</label>
-    <input id="appUrl" type="url" placeholder="https://safedropship.vercel.app" />
+    <input id="appUrl" type="url" placeholder="https://www.safedropship.com" />
     <button id="importTab">Import this product</button>
     <button id="save" class="secondary">Save workspace URL</button>
     <div id="status"></div>
@@ -143,13 +143,13 @@ const popupScript = `/* SafeDropship popup: saves the workspace URL and imports 
   var input = document.getElementById('appUrl');
   var status = document.getElementById('status');
 
-  chrome.storage.sync.get({ appUrl: 'https://safedropship.vercel.app' }, function (settings) {
-    input.value = settings.appUrl || 'https://safedropship.vercel.app';
+  chrome.storage.sync.get({ appUrl: 'https://www.safedropship.com' }, function (settings) {
+    input.value = settings.appUrl || 'https://www.safedropship.com';
   });
 
   function baseUrl() {
     var value = String(input.value || '').trim().replace(/\\/+$/, '');
-    if (!/^https?:\\/\\//.test(value)) value = 'https://safedropship.vercel.app';
+    if (!/^https?:\\/\\//.test(value)) value = 'https://www.safedropship.com';
     return value;
   }
 
@@ -190,7 +190,7 @@ INSTALL (Chrome, Edge, Brave — any Chromium browser)
   3. Turn on "Developer mode" (top-right toggle).
   4. Click "Load unpacked" and select the unzipped folder.
   5. Open the extension's popup once and set your Workspace URL
-     (for example https://safedropship.vercel.app), then Save.
+     (for example https://www.safedropship.com), then Save.
   6. Sign in to SafeDropship in the same browser so the workspace stays signed
      in, then open any supplier product page.
 

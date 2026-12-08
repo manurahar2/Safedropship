@@ -376,9 +376,10 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
         if (!busy) return { supplier: job.supplier, rows: [], error: lastError }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'the supplier did not answer'
-        /* A busy reader, a reset socket and a read that used its cap are all worth
-           one more try; an honest 4xx from the site is not. */
-        if (!/busy|429|abort|timeout|timed out|fetch failed|econn|socket/i.test(lastError)) {
+        /* A busy reader, a reset socket, a temporary 5xx from the storefront and a
+           read that used its cap are all worth one more try; an honest 4xx from
+           the site is not. */
+        if (!/busy|429|abort|timeout|timed out|fetch failed|econn|socket|50[234]/i.test(lastError)) {
           return { supplier: job.supplier, rows: [], error: lastError }
         }
       }
