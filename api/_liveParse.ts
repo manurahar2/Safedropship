@@ -614,7 +614,9 @@ export const FALLBACK_INDEX_ROUTES: Partial<Record<LiveSupplierName, IndexRoute>
   Alibaba: {
     host: 'alibaba.com',
     product: /alibaba\.com\/product-detail\//i,
-    keyword: /alibaba\.com\/(?:trade\/search|showroom)/i,
+    /* Its keyword listings live under /showroom and /productgrouplist; the index
+       returns the latter far more often than a plain search page. */
+    keyword: /alibaba\.com\/(?:trade\/search|showroom|productgrouplist)/i,
   },
   '1688': {
     host: '1688.com',

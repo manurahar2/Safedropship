@@ -609,7 +609,7 @@ export async function runLiveSearchStream(
  * what keeps a real keyword from coming back empty when the reader drops a burst
  * of page reads.
  */
-async function rescueRows(term: string): Promise<LiveRow[]> {
+async function rescueRows(term: string, scoped?: LiveSupplierName): Promise<LiveRow[]> {
   if (!term.trim()) return []
   const query = `${term.trim()} wholesale buy`
   try {
@@ -617,7 +617,9 @@ async function rescueRows(term: string): Promise<LiveRow[]> {
     const rows: LiveRow[] = []
     for (const entry of parseSearchIndex(text)) {
       const supplier = supplierForUrl(entry.url)
-      if (!supplier) continue
+      /* A search scoped to one supplier must never answer with another's
+         products, which is what an unfiltered rescue used to do. */
+      if (!supplier || (scoped && supplier !== scoped)) continue
       const title = indexRowTitle(supplier, entry.title, entry.url)
       if (!title) continue
       rows.push({
@@ -679,7 +681,10 @@ async function readSuppliers(
   }
 
   if (items.length === 0 && options.q.trim()) {
-    items = dedupeRows(await rescueRows(options.q))
+    items = dedupeRows(await rescueRows(
+      options.q,
+      options.supplier && options.supplier !== 'all' ? options.supplier : undefined,
+    ))
     /* Group the rescue rows per supplier so each one can be painted at once. */
     const bySupplier = new Map<LiveSupplierName, LiveRow[]>()
     for (const row of items) {
