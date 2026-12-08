@@ -193,7 +193,13 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
   }, timeout)
   if (response.status === 429) throw new Error('the reader is busy — press Refresh results in a minute')
   if (!response.ok) throw new Error(`the reader answered ${response.status}`)
-  return await response.text()
+  const body = await response.text()
+  /* The reader sometimes reports a refused fetch inside a 200 body
+     (`{"code":403,…}`); treating that as a page would only look like an empty
+     keyword, so it is raised as the read error it is. */
+  const failure = /^\s*\{\s*"code"\s*:\s*(\d{3})\s*,/.exec(body.slice(0, 200))
+  if (failure) throw new Error(`the reader answered ${failure[1]}`)
+  return body
 }
 
 /**
@@ -378,7 +384,11 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
         lastError = busy
           ? 'the reader was busy — press Refresh results in a moment'
           : 'the supplier returned no products for this keyword'
-        if (!busy) return { supplier: job.supplier, rows: [], error: lastError }
+        if (busy) continue
+        /* Amazon answers a datacentre read with a bot page for some keywords and
+           the real list for the next one, so its first empty page earns a retry. */
+        if (job.supplier === 'Amazon' && gap === 0) continue
+        return { supplier: job.supplier, rows: [], error: lastError }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'the supplier did not answer'
         /* A busy reader, a reset socket, a temporary 5xx from the storefront and a
