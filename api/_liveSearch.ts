@@ -135,7 +135,7 @@ function planFor(options: LiveSearchOptions): Job[] {
 
   /* One page of the sources that publish full keyword results. Amazon answers a
      plain server read, so it anchors the grid while the readers are still working. */
-  if (wants('Amazon')) pushPage({ kind: 'page', supplier: 'Amazon', url: amazonUrl(term), direct: true })
+  if (wants('Amazon')) pushPage({ kind: 'page', supplier: 'Amazon', url: amazonUrl(term) })
   if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 1) })
   if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}` })
   if (wants('Banggood')) pushPage({ kind: 'page', supplier: 'Banggood', url: banggoodUrl(term) })
@@ -179,10 +179,15 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
     return await response.text()
   }
   const key = readerKey()
+  /* Amazon's page is parsed from HTML, so the reader is asked for the raw page
+     and for the USD cookie; without both the prices would arrive as markdown or
+     in the reader's local currency. */
+  const amazon = /(^|\.)amazon\./.test(new URL(url).hostname)
   const response = await fetchWithTimeout(`${READER}${url}`, {
     headers: {
       Accept: 'text/plain',
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
+      ...(amazon ? { 'X-Return-Format': 'html', 'X-Set-Cookie': 'i18n-prefs=USD' } : {}),
     },
     ...(signal ? { signal } : {}),
   }, timeout)
