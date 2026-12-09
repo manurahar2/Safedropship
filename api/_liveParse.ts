@@ -437,29 +437,67 @@ export function parse1688(text: string): LiveRow[] {
 
 export type IndexEntry = { title: string; url: string; snippet: string; price: number }
 
+/** The real address behind an index link: DuckDuckGo wraps its results as
+ *  `/l/?uddg=<encoded>`; every other index prints the address itself. */
+function indexUrl(target: string): string {
+  const encoded = /[?&]uddg=([^&]+)/.exec(target)?.[1]
+  if (!encoded) return /^https?:\/\//.test(target) ? target : ''
+  try {
+    const url = decodeURIComponent(encoded)
+    return /^https?:\/\//.test(url) ? url : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
- * Reads a site-restricted public index page (DuckDuckGo's HTML rendering) into
- * entries. The index is only used for suppliers whose own search answers with a
- * CAPTCHA; the title and the address it returns point at a real supplier page.
+ * Reads a public index reply into entries. The index is only used for suppliers
+ * whose own search answers with a CAPTCHA; the title and the address it returns
+ * point at a real supplier page. Three shapes are accepted, because each index
+ * renders its results differently: markdown heading links, plain markdown links,
+ * and the “URL: …” blocks a search API prints.
  */
 export function parseSearchIndex(text: string): IndexEntry[] {
   const entries: IndexEntry[] = []
-  const headings = [...text.matchAll(/^##\s+\[(.+?)\]\((https?:\/\/[^)]+)\)/gm)]
+  const seen = new Set<string>()
+
+  const add = (rawTitle: string, target: string, snippet: string) => {
+    const url = indexUrl(target)
+    if (!url || seen.has(url)) return
+    const title = decode(rawTitle.replace(/\*\*/g, ''))
+      .replace(/^\s*\[?\d{1,3}\]?[.)]?\s+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!title) return
+    const cleanSnippet = decode(snippet.replace(/\s+/g, ' ')).trim()
+    const price = money(/\$\s?([\d][\d,]*(?:\.\d{1,2})?)/.exec(cleanSnippet)?.[1])
+    seen.add(url)
+    entries.push({ title, url, snippet: cleanSnippet, price })
+  }
+
+  const headings = [...text.matchAll(/^#{1,4}\s+\[(.+?)\]\((https?:\/\/[^)]+)\)/gm)]
   headings.forEach((heading, index) => {
-    const target = heading[2]
-    const encoded = /[?&]uddg=([^&]+)/.exec(target)?.[1]
-    let url = target
-    if (encoded) {
-      try { url = decodeURIComponent(encoded) } catch { return }
-    }
-    if (!/^https?:\/\//.test(url)) return
     const start = heading.index ?? 0
     const end = headings[index + 1]?.index ?? text.length
-    const snippet = decode(text.slice(start, end).replace(/\]\(http[^)]+\)/g, ' '))
-    const title = decode(heading[1].replace(/\*\*/g, ''))
-    if (!title) return
-    const price = money(/\$\s?([\d][\d,]*(?:\.\d{1,2})?)/.exec(snippet)?.[1])
-    entries.push({ title, url, snippet, price })
+    add(heading[1], heading[2], text.slice(start, end).replace(/\]\(http[^)]+\)/g, ' '))
+  })
+
+  for (const link of text.matchAll(/\[([^\]\n]{3,200})\]\((https?:\/\/[^)\s]+)\)/g)) {
+    add(link[1], link[2], '')
+  }
+
+  /* A search API prints its results as a title line, then `URL: …`, then the
+     description, which carries no markdown link to parse. */
+  const lines = text.split('\n')
+  lines.forEach((line, index) => {
+    const url = /^\s*URL\s*:\s*(https?:\/\/\S+)/i.exec(line)?.[1]
+    if (!url) return
+    let title = ''
+    for (let back = index - 1; back >= 0 && back > index - 4; back -= 1) {
+      const candidate = lines[back].replace(/^#{1,6}\s*/, '').replace(/^\s*[-*]\s*/, '').trim()
+      if (candidate && !/^URL/i.test(candidate)) { title = candidate; break }
+    }
+    add(title, url, lines.slice(index + 1, index + 4).join(' '))
   })
   return entries
 }

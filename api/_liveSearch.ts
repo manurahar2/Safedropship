@@ -250,9 +250,9 @@ type Outcome = { supplier: LiveSupplierName; rows: LiveRow[]; error: string; col
 
 /**
  * Reads the suppliers whose own search answers with a CAPTCHA — and any supplier
- * whose own page returned nothing — through ONE public-index query that names every
- * domain (`site:a OR site:b …`) rather than one query per supplier. Six queries per
- * search is what ran the reader out of allowance and made an ordinary keyword slow.
+ * whose own page returned nothing — through the search index. With a reader key
+ * each supplier gets one site-limited query from the search API; without a key
+ * the wave falls back to one public-index query that names every domain.
  */
 async function runIndexWave(
   term: string,
@@ -266,6 +266,29 @@ async function runIndexWave(
     .map(name => ({ name, route: INDEX_ROUTES[name] ?? FALLBACK_INDEX_ROUTES[name] }))
     .filter((target): target is { name: LiveSupplierName; route: IndexRoute } => Boolean(target.route))
   if (targets.length === 0 || !term.trim() || Date.now() + 6000 > deadline) return []
+
+  /* With a reader key the index is asked once per supplier, limited to that
+     supplier's own site: the search API is the only index that answers a server
+     read now, and `X-Site` keeps each answer to the one domain. Three run at a
+     time so the whole wave still lands inside the search budget. */
+  const key = readerKey()
+  if (key) {
+    const outcomes: Outcome[] = []
+    for (let start = 0; start < targets.length; start += 3) {
+      if (Date.now() + 5000 > deadline) break
+      const batch = targets.slice(start, start + 3)
+      const answers = await Promise.all(batch.map(target =>
+        readSearchApi(term, target.route.host, key, deadline).catch(() => [] as IndexEntry[])))
+      batch.forEach((target, index) => outcomes.push(indexOutcome(target, answers[index], term)))
+    }
+    /* A supplier left out by the budget still gets a status line. */
+    targets.forEach(target => {
+      if (!outcomes.some(outcome => outcome.supplier === target.name)) {
+        outcomes.push({ supplier: target.name, rows: [], error: 'the search ran out of time' })
+      }
+    })
+    return outcomes
+  }
 
   const hosts = targets.map(target => target.route.host)
   const query = hosts.length > 1
@@ -292,10 +315,57 @@ async function runIndexWave(
   return outcomes
 }
 
-/** Reads one public-index query through the HTML endpoint, then the lite one. */
+const SEARCH_API = 'https://s.jina.ai/'
+
+/**
+ * The reader's own search endpoint. It answers from the reader key the page
+ * reads already use, from the reader's own address, so it is not throttled the
+ * way the public index pages are: DuckDuckGo answers a datacentre read with 202
+ * and Brave with 429, and both of those go through the same refusal.
+ */
+async function readSearchApi(query: string, site: string, key: string, deadline: number): Promise<IndexEntry[]> {
+  const left = Math.min(14_000, deadline - Date.now())
+  if (left < 4000) return []
+  const response = await fetchWithTimeout(`${SEARCH_API}${encodeURIComponent(query)}`, {
+    headers: {
+      Authorization: `Bearer ${key}`,
+      Accept: 'application/json',
+      /* Titles and addresses only: the page content is not needed to build a
+         card, and leaving it out makes the answer land in about a second. */
+      'X-Respond-With': 'no-content',
+      'X-Site': site,
+    },
+  }, left)
+  if (!response.ok) throw new Error(`the search index answered ${response.status}`)
+  const body = await response.json() as { data?: { title?: string; description?: string; url?: string }[] }
+  const results = Array.isArray(body?.data) ? body.data : []
+  return results.flatMap(result => {
+    const raw = (result.url ?? '').trim()
+    if (!raw) return []
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, '')}`
+    return [{ title: (result.title ?? '').trim(), url, snippet: (result.description ?? '').trim(), price: 0 }]
+  })
+}
+
+/**
+ * Reads one public-index query. The reader's search endpoint is asked first;
+ * the public index pages are kept as an unkeyed fallback, Startpage through the
+ * reader before DuckDuckGo's own HTML (which now refuses most datacentre reads).
+ */
 async function readIndexQuery(query: string, deadline: number): Promise<IndexEntry[]> {
   let entries: IndexEntry[] = []
+  const key = readerKey()
+  if (key) {
+    const site = /site:(\S+?)(?:\s|$)/.exec(query)?.[1]
+    try {
+      entries = await readSearchApi(query, site ?? '', key, deadline)
+      if (entries.length > 0) return entries
+    } catch {
+      /* The next route, or the supplier is reported as unread. */
+    }
+  }
   for (const endpoint of [
+    `https://r.jina.ai/https://www.startpage.com/sp/search?query=${encodeURIComponent(query)}`,
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
     `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
   ]) {
@@ -303,7 +373,8 @@ async function readIndexQuery(query: string, deadline: number): Promise<IndexEnt
     /* The index answers a plain server read in about a second, which costs no
        reader allowance, so it is asked directly first and through the reader
        only when the direct read is blocked or empty. */
-    for (const direct of [true, false]) {
+    const routes = endpoint.startsWith(READER) ? [false] : [true, false]
+    for (const direct of routes) {
       try {
         const text = await readPage(endpoint, direct, 6000)
         entries = parseSearchIndex(text)
@@ -359,8 +430,8 @@ function indexOutcome(
     supplier: target.name,
     rows: [],
     error: entries.length === 0
-      ? 'the public index did not answer for this keyword'
-      : `the public index has no ${target.name} page for this keyword`,
+      ? 'the search index refused this keyword — press Refresh results in a minute'
+      : `the search index has no ${target.name} page for this keyword`,
   }
 }
 
