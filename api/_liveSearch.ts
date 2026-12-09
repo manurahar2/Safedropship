@@ -445,7 +445,7 @@ function indexOutcome(
     supplier: target.name,
     rows: [],
     error: entries.length === 0
-      ? 'the search index refused this keyword — press Refresh results in a minute'
+      ? 'this supplier blocks automated reads, and no search index answered for it'
       : `the search index has no ${target.name} page for this keyword`,
   }
 }
