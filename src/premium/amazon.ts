@@ -91,6 +91,8 @@ export function consumeAmazonReturn(): AmazonReturn | null {
   if (!status) return null
   const marketplace = url.searchParams.get('marketplace') ?? 'us'
   const sellingPartnerId = url.searchParams.get('selling_partner_id') ?? ''
+  const reason = url.searchParams.get('reason') ?? ''
+  url.searchParams.delete('reason')
   url.searchParams.delete('amazon')
   url.searchParams.delete('marketplace')
   url.searchParams.delete('selling_partner_id')
@@ -101,7 +103,7 @@ export function consumeAmazonReturn(): AmazonReturn | null {
     sellingPartnerId,
     message: status === 'connected'
       ? `Amazon ${marketplace.toUpperCase()} connected · products can now be published to it`
-      : FAILURES[status] ?? 'The Amazon connection did not complete.',
+      : [FAILURES[status] ?? 'The Amazon connection did not complete.', reason ? `Amazon said: ${reason}` : ''].filter(Boolean).join(' '),
   }
 }
 

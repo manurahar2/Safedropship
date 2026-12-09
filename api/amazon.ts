@@ -142,14 +142,16 @@ async function callback(req: ApiRequest, res: ApiResponse) {
     sellingPartnerId = queryString(req.query?.selling_partner_id)
 
     /** The one place a result is reported: the page that explains it. */
-    const finish = (status: string) => {
-      const query = `amazon=${status}&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`
+    const finish = (status: string, reason = '') => {
+      const query = `amazon=${status}&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}${reason ? `&reason=${encodeURIComponent(reason)}` : ''}`
       redirect(res, `${origin}/amazon-connected?${query}`)
     }
 
     const failure = queryString(req.query?.error_description) || queryString(req.query?.error)
     if (failure) {
-      finish('declined')
+      const detail = safeText(req.query?.error_description) || safeText(req.query?.error)
+      console.warn(`[amazon-callback] Amazon returned an error: ${detail || 'no detail'}`)
+      finish('declined', detail)
       return
     }
 
@@ -182,10 +184,12 @@ async function callback(req: ApiRequest, res: ApiResponse) {
       }),
     })
     const payload = (await response.json().catch(() => null)) as
-      | { refresh_token?: string; error_description?: string }
+      | { refresh_token?: string; error?: string; error_description?: string }
       | null
     if (!response.ok || !payload?.refresh_token) {
-      finish('exchange-failed')
+      const detail = [safeText(payload?.error), safeText(payload?.error_description)].filter(Boolean).join(': ')
+      console.error(`[amazon-callback] token exchange failed with HTTP ${response.status}: ${detail || 'no detail'}`)
+      finish('exchange-failed', detail)
       return
     }
 
@@ -218,6 +222,11 @@ async function callback(req: ApiRequest, res: ApiResponse) {
       'Something went wrong while SafeDropship was finishing the connection. Nothing was changed on your Amazon account — open your dashboard and press Connect Amazon again.',
     )
   }
+}
+
+/** Keeps a short, plain copy of an Amazon error text for logs and the result page. No tokens or codes pass through here. */
+function safeText(value: unknown) {
+  return typeof value === 'string' ? value.replace(/[^A-Za-z0-9 _.,:'()-]/g, '').slice(0, 200) : ''
 }
 
 /** Reads this seller's stored Amazon connection for one marketplace. */
