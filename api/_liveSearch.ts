@@ -26,9 +26,12 @@ import {
 } from './_liveParse.js'
 
 const READER = 'https://r.jina.ai/'
+/** Set once the reader answers 402 (the key has no credit left) or 401, so the
+ *  rest of this run reads on the free allowance instead of failing every page. */
+let readerKeySpent = false
 /** Deployments with a reader key get a far higher read allowance; without one the
  *  free tier still answers, just slower and with the occasional dropped page. */
-const readerKey = () => process.env.JINA_API_KEY?.trim() ?? ''
+const readerKey = () => (readerKeySpent ? '' : process.env.JINA_API_KEY?.trim() ?? '')
 
 /** True when this deployment reads supplier pages with its own reader key. */
 export const readerKeyConfigured = () => Boolean(readerKey())
@@ -183,14 +186,20 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
      and for the USD cookie; without both the prices would arrive as markdown or
      in the reader's local currency. */
   const amazon = /(^|\.)amazon\./.test(new URL(url).hostname)
-  const response = await fetchWithTimeout(`${READER}${url}`, {
-    headers: {
-      Accept: 'text/plain',
-      ...(key ? { Authorization: `Bearer ${key}` } : {}),
-      ...(amazon ? { 'X-Return-Format': 'html', 'X-Set-Cookie': 'i18n-prefs=USD' } : {}),
-    },
-    ...(signal ? { signal } : {}),
-  }, timeout)
+  const base: Record<string, string> = {
+    Accept: 'text/plain',
+    ...(amazon ? { 'X-Return-Format': 'html', 'X-Set-Cookie': 'i18n-prefs=USD' } : {}),
+  }
+  /* A key with no credit left answers 402 for every read. The free allowance
+     still reads the page, so the key is dropped for the rest of the run rather
+     than reporting all twelve suppliers as unread. */
+  let response = key
+    ? await fetchWithTimeout(`${READER}${url}`, { headers: { ...base, Authorization: `Bearer ${key}` }, ...(signal ? { signal } : {}) }, timeout)
+    : undefined
+  if (!response || response.status === 401 || response.status === 402) {
+    if (response) readerKeySpent = true
+    response = await fetchWithTimeout(`${READER}${url}`, { headers: base, ...(signal ? { signal } : {}) }, timeout)
+  }
   if (response.status === 429) throw new Error('the reader is busy — press Refresh results in a minute')
   if (!response.ok) throw new Error(`the reader answered ${response.status}`)
   const body = await response.text()
@@ -336,6 +345,12 @@ async function readSearchApi(query: string, site: string, key: string, deadline:
       'X-Site': site,
     },
   }, left)
+  /* A key with no credit left answers 402: the run keeps going on the public
+     index pages instead, so this is not raised as a supplier failure. */
+  if (response.status === 401 || response.status === 402) {
+    readerKeySpent = true
+    return []
+  }
   if (!response.ok) throw new Error(`the search index answered ${response.status}`)
   const body = await response.json() as { data?: { title?: string; description?: string; url?: string }[] }
   const results = Array.isArray(body?.data) ? body.data : []
