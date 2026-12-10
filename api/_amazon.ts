@@ -104,11 +104,17 @@ export const sellerIdEnv = () =>
   || process.env.AMAZON_SPAPI_SELLING_PARTNER_ID?.trim()
   || ''
 
-/** Exchanges the seller's stored refresh token for a one-hour LWA access token. */
-export async function lwaAccessToken(refreshToken: string): Promise<string | null> {
+/**
+ * Exchanges a refresh token for a one-hour LWA access token.
+ *
+ * The failure reason matters: `invalid_client` names the client id or secret,
+ * `invalid_grant` names the refresh token. Only Amazon's short code is kept, so
+ * no credential can reach a log or a reply.
+ */
+export async function lwaExchange(refreshToken: string): Promise<{ token: string } | { error: string }> {
   const clientId = lwaClientId()
   const clientSecret = lwaClientSecret()
-  if (!clientId || !clientSecret || !refreshToken) return null
+  if (!clientId || !clientSecret || !refreshToken) return { error: 'not_configured' }
   try {
     const response = await fetchWithTimeout(
       'https://api.amazon.com/auth/o2/token',
@@ -124,11 +130,21 @@ export async function lwaAccessToken(refreshToken: string): Promise<string | nul
       },
       12000,
     )
-    const payload = (await response.json().catch(() => null)) as { access_token?: string } | null
-    return response.ok && payload?.access_token ? payload.access_token : null
+    const payload = (await response.json().catch(() => null)) as
+      | { access_token?: string; error?: string; error_description?: string }
+      | null
+    if (response.ok && payload?.access_token) return { token: payload.access_token }
+    const detail = [payload?.error, payload?.error_description].filter(Boolean).join(': ')
+    return { error: detail.replace(/[^A-Za-z0-9 _.,:'()-]/g, '').slice(0, 120) || `http_${response.status}` }
   } catch {
-    return null
+    return { error: 'unreachable' }
   }
+}
+
+/** Exchanges the seller's stored refresh token for a one-hour LWA access token. */
+export async function lwaAccessToken(refreshToken: string): Promise<string | null> {
+  const result = await lwaExchange(refreshToken)
+  return 'token' in result ? result.token : null
 }
 
 export type AmazonPushInput = {

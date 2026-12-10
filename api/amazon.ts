@@ -19,7 +19,7 @@ import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from '.
 import { requireUser } from './_auth.js'
 import { firestoreAdminConfigured, getDocument, writeUserDocument } from './_firestore.js'
 import {
-  feedStatus, lwaAccessToken, lwaClientId, lwaClientSecret, MARKETPLACES, marketplaceOf,
+  feedStatus, lwaAccessToken, lwaClientId, lwaClientSecret, lwaExchange, MARKETPLACES, marketplaceOf,
   refreshTokenEnv, sellerIdEnv, submitListingsFeed, type AmazonPushInput,
 } from './_amazon.js'
 
@@ -66,13 +66,13 @@ async function connect(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const accessToken = await lwaAccessToken(refreshToken)
-  if (!accessToken) {
-    console.error('[amazon-connect] LWA refused the deployment refresh token')
+  const exchanged = await lwaExchange(refreshToken)
+  if (!('token' in exchanged)) {
+    console.error(`[amazon-connect] LWA refused the deployment token: ${exchanged.error}`)
     send(res, 502, {
       ok: false,
       code: 'token-refused',
-      error: 'Amazon refused the stored token. Check AMAZON_SPAPI_CLIENT_ID, AMAZON_SPAPI_CLIENT_SECRET and AMAZON_SPAPI_REFRESH_TOKEN, then redeploy.',
+      error: `Amazon refused the stored token (${exchanged.error}). Check AMAZON_SPAPI_CLIENT_ID, AMAZON_SPAPI_CLIENT_SECRET and AMAZON_SPAPI_REFRESH_TOKEN, then redeploy.`,
     })
     return
   }
