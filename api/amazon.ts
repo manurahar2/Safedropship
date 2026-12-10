@@ -210,10 +210,12 @@ async function callback(req: ApiRequest, res: ApiResponse) {
     })
 
     finish(saved ? 'connected' : 'save-failed')
-  } catch {
+  } catch (error) {
     /* A throw here is what used to blank the page: answer with a page instead. */
+    const name = error instanceof Error ? safeText(error.name) : ''
+    console.error(`[amazon-callback] unexpected error: ${name || 'unknown'}`)
     if (origin) {
-      redirect(res, `${origin}/amazon-connected?amazon=failed&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}`)
+      redirect(res, `${origin}/amazon-connected?amazon=failed&marketplace=${marketplace}&selling_partner_id=${encodeURIComponent(sellingPartnerId)}&reason=${encodeURIComponent('SafeDropship could not finish the connection. Try again.')}`)
       return
     }
     htmlPage(
