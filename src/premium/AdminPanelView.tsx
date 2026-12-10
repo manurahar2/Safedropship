@@ -306,10 +306,10 @@ export default function AdminPanelView() {
             className="sd-btn sd-btn-primary mt-2.5 w-full text-white"
             style={{ background: 'var(--sd-s)' }}
           >
-            <Plug className="h-3.5 w-3.5" /> 1-Click Amazon OAuth Connect
+            <Plug className="h-3.5 w-3.5" /> 1-Click Amazon Connect
           </button>
           <p className="mt-1.5 text-[9px] leading-snug text-slate-500">
-            The LWA client id, secret and refresh token stay on the server; the browser only receives Amazon's own consent screen.
+            The LWA client id, secret and refresh token stay in the server environment. Connect checks them with Amazon and reports Connected.
           </p>
         </section>
       </div>

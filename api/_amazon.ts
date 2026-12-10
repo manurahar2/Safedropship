@@ -87,6 +87,23 @@ export const lwaClientSecret = () =>
   || process.env.AMAZON_CLIENT_SECRET?.trim()
   || ''
 
+/**
+ * This deployment's own refresh token. A Private Developer app is authorized once
+ * in Seller Central and the token is kept in the Vercel environment, so no seller
+ * ever goes through an OAuth consent redirect.
+ */
+export const refreshTokenEnv = () =>
+  process.env.AMAZON_SPAPI_REFRESH_TOKEN?.trim()
+  || process.env.AMAZON_REFRESH_TOKEN?.trim()
+  || ''
+
+/** The merchant token Amazon expects as `sellerId` in a listings feed header. */
+export const sellerIdEnv = () =>
+  process.env.AMAZON_SPAPI_SELLER_ID?.trim()
+  || process.env.AMAZON_SELLER_ID?.trim()
+  || process.env.AMAZON_SPAPI_SELLING_PARTNER_ID?.trim()
+  || ''
+
 /** Exchanges the seller's stored refresh token for a one-hour LWA access token. */
 export async function lwaAccessToken(refreshToken: string): Promise<string | null> {
   const clientId = lwaClientId()

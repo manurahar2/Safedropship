@@ -21,7 +21,6 @@
     { "source": "/reset-password", "destination": "/index.html" },
     { "source": "/welcome", "destination": "/index.html" },
     { "source": "/subscribe", "destination": "/index.html" },
-    { "source": "/amazon-connected", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/apps", "destination": "/index.html" },
     { "source": "/my-installed-apps", "destination": "/index.html" },

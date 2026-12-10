@@ -7,10 +7,10 @@ import {
 const isAmazon = (id: string) => id.startsWith('amazon')
 
 /**
- * One-click connection sheet. There is no field to fill in: Amazon opens Seller
- * Central's consent screen, and every other marketplace is enabled on the
- * customer's behalf by SafeDropship. No token, key or seller credential is ever
- * requested, shown or stored in the browser.
+ * One-click connection sheet. There is no field to fill in: Amazon is checked on
+ * the server against this deployment's own Amazon token, and every other
+ * marketplace is enabled on the customer's behalf by SafeDropship. No token, key
+ * or seller credential is ever requested, shown or stored in the browser.
  */
 export default function AppConnectionModal({
   app,
@@ -32,7 +32,8 @@ export default function AppConnectionModal({
     setLoading(true)
     try {
       if (oauth) {
-        await connectAmazonStore()
+        const connection = await connectAmazonStore()
+        onSaved(connection)
         return
       }
       const connection = await saveConnection({
@@ -71,11 +72,13 @@ export default function AppConnectionModal({
           <div className="rounded-xl border border-glassborder bg-navy-900/60 p-3.5 space-y-2">
             <div className="text-xs font-semibold flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              {oauth ? 'Authorize in one tap' : 'Enabled automatically'}
+              {oauth ? (isAmazon(app.id) ? 'Checked on the server' : 'Authorize in one tap') : 'Enabled automatically'}
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
               {oauth
-                ? `You'll be taken to ${app.name}'s own sign-in page, approve SafeDropship, and come straight back here. We never ask for a token, key or seller credential.`
+                ? isAmazon(app.id)
+                  ? `SafeDropship checks its stored Amazon token with ${app.name} on its own server. You stay on this page — there is no sign-in step, no redirect and no token in the browser.`
+                  : `You'll be taken to ${app.name}'s own sign-in page, approve SafeDropship, and come straight back here. We never ask for a token, key or seller credential.`
                 : `SafeDropship activates ${app.name} for your account on its own secure connection — there is nothing to paste or configure.`}
             </p>
           </div>
@@ -96,7 +99,7 @@ export default function AppConnectionModal({
             className="w-full py-2.5 rounded-lg maroon-btn text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            {loading ? 'Opening…' : oauth ? `Connect ${app.name} Store` : `Enable ${app.name}`}
+            {loading ? 'Checking…' : oauth ? `Connect ${app.name} Store` : `Enable ${app.name}`}
           </button>
 
           <div className="text-[10px] text-slate-500 leading-relaxed flex items-start gap-2">

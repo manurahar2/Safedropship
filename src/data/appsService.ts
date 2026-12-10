@@ -315,24 +315,31 @@ export async function disconnectApp(appId: AppId): Promise<AppConnection[]> {
 }
 
 /**
- * One-click Amazon connection. The app asks the authenticated server route for a
- * consent URL, then hands the browser to Seller Central. No token, app id or seller
- * id exists in the client: the route signs the verified uid into the OAuth state.
+ * One-click Amazon connection. The authenticated server route exchanges this
+ * deployment's Amazon refresh token for an LWA access token, which proves the
+ * credentials, and the connection is saved for this account. This app is a
+ * Private Developer app, so there is no consent page and no redirect.
  */
-export async function connectAmazonStore(): Promise<void> {
+export async function connectAmazonStore(marketplace = 'us'): Promise<AppConnection> {
   const session = await getValidSession()
   if (!session) throw new Error('Log in first — the Amazon connection is tied to your account.')
   const response = await apiFetch('/api/amazon/connect', {
     method: 'POST',
-    body: JSON.stringify({ origin: window.location.origin }),
+    body: JSON.stringify({ marketplace }),
   })
   if (!response.ok) {
     const failure = await readApiError(response)
     throw new Error(failure.message)
   }
-  const payload = (await response.json()) as { url?: string }
-  if (!payload.url) throw new Error('Amazon connection is not available on this deployment yet.')
-  window.location.assign(payload.url)
+  const payload = (await response.json()) as { ok?: boolean; store?: string; sellerId?: string }
+  if (payload.ok !== true) throw new Error('Amazon did not accept the stored token.')
+  return saveConnection({
+    appId: 'amazon-us',
+    name: payload.store || 'Amazon US',
+    kind: 'store',
+    account: payload.sellerId || 'Amazon seller',
+    method: 'managed',
+  })
 }
 
 /** Store names for the connected marketplace apps, used to scope live metrics. */

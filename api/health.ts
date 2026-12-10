@@ -14,7 +14,7 @@
 import { send, type ApiRequest, type ApiResponse } from './_http.js'
 import { requireAdmin } from './_auth.js'
 import { firestoreAdminConfigured, getDocument } from './_firestore.js'
-import { appId, lwaClientId, lwaClientSecret } from './_amazon.js'
+import { lwaClientId, lwaClientSecret, refreshTokenEnv } from './_amazon.js'
 import { aliExpressConfigured, cjConfigured } from './_suppliers.js'
 import { cacheStats, TTL_SEARCH, TTL_TRENDING } from './_liveCache.js'
 import { readerKeyConfigured } from './_liveSearch.js'
@@ -42,7 +42,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const owner = await requireAdmin(req, res)
   if (!owner) return
 
-  const amazon = Boolean(appId() && lwaClientId() && lwaClientSecret())
+  const amazon = Boolean(lwaClientId() && lwaClientSecret() && refreshTokenEnv())
   const aliexpress = aliExpressConfigured()
   const cj = cjConfigured()
   const firestore = firestoreAdminConfigured()
@@ -58,8 +58,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       id: 'amazon',
       label: 'Amazon SP-API',
       configured: amazon,
-      env: ['AMAZON_SPAPI_APP_ID', 'AMAZON_SPAPI_CLIENT_ID', 'AMAZON_SPAPI_CLIENT_SECRET'],
-      affects: 'Connecting a seller account and pushing listings — /api/amazon/connect answers 503 until these exist.',
+      env: ['AMAZON_SPAPI_CLIENT_ID', 'AMAZON_SPAPI_CLIENT_SECRET', 'AMAZON_SPAPI_REFRESH_TOKEN', 'AMAZON_SPAPI_SELLER_ID'],
+      affects: 'Connecting Amazon and pushing listings — /api/amazon/connect answers 503 until the token exists, and push needs the seller ID.',
     },
     {
       id: 'aliexpress',
@@ -117,7 +117,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     )
   }
   if (!amazon) {
-    hints.push('Amazon keys are missing: /api/amazon/connect returns 503 not_configured, so no seller can connect an Amazon account.')
+    hints.push('Amazon credentials are missing: /api/amazon/connect returns 503, so Amazon cannot be connected. Set AMAZON_SPAPI_CLIENT_ID, AMAZON_SPAPI_CLIENT_SECRET and AMAZON_SPAPI_REFRESH_TOKEN, then redeploy.')
   }
   if (cache.lookups >= 5 && cache.hitRate < 0.2) {
     hints.push(

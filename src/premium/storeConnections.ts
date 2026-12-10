@@ -1,7 +1,6 @@
 import { PREMIUM_APPS, appById, isStorePlatform } from './appStore'
 import { KEYS, getStored, setStored, useStored } from './store'
 import { consumeShopifyReturn } from './shopify'
-import { amazonPlatformId, consumeAmazonReturn, marketplaceById } from './amazon'
 import { USERS_COLLECTION } from '../data/firebase'
 import { getFirestoreClient } from '../data/firestore'
 import { getValidSession } from '../data/authService'
@@ -109,38 +108,6 @@ function applyShopifyReturn(): PremiumStore | null {
 
 /** The store Shopify just authorized, read once on load. */
 export const shopifyReturnedStore = applyShopifyReturn()
-
-/**
- * Applies `?amazon=connected&marketplace=…&selling_partner_id=…` once, after
- * Seller Central redirects the seller back. The store is already saved in
- * Firestore by the callback; this puts it in the shell without a re-read.
- */
-function applyAmazonReturn(): { message: string; status: string; marketplace: string; sellingPartnerId: string; store?: PremiumStore } | null {
-  const returned = consumeAmazonReturn()
-  if (!returned) return null
-  if (returned.status !== 'connected') return { ...returned, store: undefined }
-
-  const meta = marketplaceById(returned.marketplace)
-  const platformId = amazonPlatformId(returned.marketplace)
-  const entry: PremiumStore = {
-    platformId,
-    name: meta.label,
-    url: meta.host,
-    region: meta.region,
-    sellerId: returned.sellingPartnerId,
-    marketplace: meta.id.toUpperCase(),
-    status: 'Connected',
-    oauth: true,
-    connectedAt: new Date().toISOString(),
-  }
-  const current = getStored<PremiumStore[]>(KEYS.stores, [])
-  setStored(KEYS.stores, [...current.filter(item => item.platformId !== platformId), entry])
-  void syncStore(entry)
-  return { ...returned, store: entry }
-}
-
-/** The Amazon store just authorized, read once on load. */
-export const amazonReturned = applyAmazonReturn()
 
 /** Connected stores, shared by the center, the Stores view and product import. */
 export function useStoreConnections() {

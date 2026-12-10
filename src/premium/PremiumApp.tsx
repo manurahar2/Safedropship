@@ -19,7 +19,7 @@ import { viewLabel } from './viewLabels'
 import Footer from './Footer'
 import SearchView from './SearchView'
 import BackdropVideo from '../components/BackdropVideo'
-import { amazonReturned, shopifyReturnedStore } from './storeConnections'
+import { shopifyReturnedStore } from './storeConnections'
 import { useWorkspaceSync } from './persistence'
 import AppErrorBoundary from '../components/AppErrorBoundary'
 
@@ -129,7 +129,7 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
   const [toast, setToast] = useState(() => (
     shopifyReturnedStore
       ? `${shopifyReturnedStore.name} authorized · products can now be pushed to Shopify`
-      : amazonReturned?.message ?? ''
+      : ''
   ))
   const toastTimer = useRef<number | null>(null)
 
