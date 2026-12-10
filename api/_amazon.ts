@@ -66,26 +66,36 @@ export const marketplaceOf = (value: unknown): string => {
   return code in MARKETPLACES ? code : 'us'
 }
 
+/**
+ * A pasted value often keeps its quotes, a leading "Bearer", or a line break.
+ * Amazon answers those with invalid_client / invalid_grant, so they are removed.
+ */
+const cleanSecret = (value?: string) =>
+  (value ?? '')
+    .replace(/[\r\n\t]/g, '')
+    .trim()
+    .replace(/^['"`]|['"`]$/g, '')
+    .trim()
+    .replace(/^Bearer\s+/i, '')
+    .trim()
+
 /* The AMAZON_SPAPI_* names are the documented ones; the older names keep working
    so an existing deployment does not have to be reconfigured. */
 export const appId = () =>
-  process.env.AMAZON_SPAPI_APP_ID?.trim()
-  || process.env.AMAZON_APP_ID?.trim()
-  || process.env.AMAZON_SPAPI_CLIENT_ID?.trim()
-  || process.env.AMAZON_CLIENT_ID?.trim()
-  || ''
+  cleanSecret(process.env.AMAZON_SPAPI_APP_ID)
+  || cleanSecret(process.env.AMAZON_APP_ID)
+  || cleanSecret(process.env.AMAZON_SPAPI_CLIENT_ID)
+  || cleanSecret(process.env.AMAZON_CLIENT_ID)
 
 export const lwaClientId = () =>
-  process.env.AMAZON_SPAPI_CLIENT_ID?.trim()
-  || process.env.AMAZON_LWA_CLIENT_ID?.trim()
-  || process.env.AMAZON_CLIENT_ID?.trim()
-  || ''
+  cleanSecret(process.env.AMAZON_SPAPI_CLIENT_ID)
+  || cleanSecret(process.env.AMAZON_LWA_CLIENT_ID)
+  || cleanSecret(process.env.AMAZON_CLIENT_ID)
 
 export const lwaClientSecret = () =>
-  process.env.AMAZON_SPAPI_CLIENT_SECRET?.trim()
-  || process.env.AMAZON_LWA_CLIENT_SECRET?.trim()
-  || process.env.AMAZON_CLIENT_SECRET?.trim()
-  || ''
+  cleanSecret(process.env.AMAZON_SPAPI_CLIENT_SECRET)
+  || cleanSecret(process.env.AMAZON_LWA_CLIENT_SECRET)
+  || cleanSecret(process.env.AMAZON_CLIENT_SECRET)
 
 /**
  * This deployment's own refresh token. A Private Developer app is authorized once
@@ -93,16 +103,14 @@ export const lwaClientSecret = () =>
  * ever goes through an OAuth consent redirect.
  */
 export const refreshTokenEnv = () =>
-  process.env.AMAZON_SPAPI_REFRESH_TOKEN?.trim()
-  || process.env.AMAZON_REFRESH_TOKEN?.trim()
-  || ''
+  cleanSecret(process.env.AMAZON_SPAPI_REFRESH_TOKEN)
+  || cleanSecret(process.env.AMAZON_REFRESH_TOKEN)
 
 /** The merchant token Amazon expects as `sellerId` in a listings feed header. */
 export const sellerIdEnv = () =>
-  process.env.AMAZON_SPAPI_SELLER_ID?.trim()
-  || process.env.AMAZON_SELLER_ID?.trim()
-  || process.env.AMAZON_SPAPI_SELLING_PARTNER_ID?.trim()
-  || ''
+  cleanSecret(process.env.AMAZON_SPAPI_SELLER_ID)
+  || cleanSecret(process.env.AMAZON_SELLER_ID)
+  || cleanSecret(process.env.AMAZON_SPAPI_SELLING_PARTNER_ID)
 
 /**
  * Exchanges a refresh token for a one-hour LWA access token.
