@@ -40,6 +40,8 @@ export type LiveSearchOptions = {
   q: string
   supplier?: LiveSupplierName | 'all'
   trending?: boolean
+  /** Ship-to market a seller is selling into. `all` = worldwide default. */
+  market?: string
   /** Read the supplier pages again instead of replaying the cache or the
    *  bundled snapshot (what “Refresh results” and the prewarm script ask for). */
   force?: boolean
@@ -90,8 +92,26 @@ const hydrateLimit = () => (readerKey() ? 10 : 4)
 const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))
 const plus = (term: string) => encodeURIComponent(term.trim())
 
-const aliExpressUrl = (term: string, page: number) =>
-  `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
+/** Market -> AliExpress ship-to locale. Markets AliExpress cannot localize
+ *  fall back to the plain .us page (Europe uses its regional storefront). */
+const MARKET_LOCALE: Record<string, string> = {
+  USA: 'aliexpress.us',
+  UK: 'aliexpress.co.uk',
+  Canada: 'aliexpress.ca',
+  Australia: 'aliexpress.com.au',
+  Europe: 'aliexpress.eu',
+}
+const marketOf = (options: LiveSearchOptions) => options.market?.trim() || 'all'
+const marketHost = (options: LiveSearchOptions) => MARKET_LOCALE[marketOf(options)] ?? 'aliexpress.us'
+/** Country hint jodta hai taaki index-backed suppliers local listings laayen. */
+const marketTerm = (term: string, options: LiveSearchOptions) => {
+  const market = marketOf(options)
+  if (!term.trim() || market === 'all') return term
+  return `${term} ${market}`
+}
+
+const aliExpressUrl = (term: string, page: number, options?: LiveSearchOptions) =>
+  `https://www.${options ? marketHost(options) : 'aliexpress.us'}/w/wholesale-${slug(term)}.html?page=${page}`
 
 const banggoodUrl = (term: string) =>
   `https://www.banggood.com/search/${slug(term)}.html`
@@ -131,7 +151,7 @@ function planFor(options: LiveSearchOptions): Job[] {
   }
 
   /* One page of the sources that publish full keyword results. */
-  if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 1) })
+  if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 1, options) })
   if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}` })
   if (wants('Banggood')) pushPage({ kind: 'page', supplier: 'Banggood', url: banggoodUrl(term) })
   if (wants('1688')) pushPage({ kind: 'page', supplier: '1688', url: wholesale1688Url(term) })
@@ -150,7 +170,7 @@ function planFor(options: LiveSearchOptions): Job[] {
 
   /* Deeper walks, only once every supplier has had its first page. */
   if (!trending) {
-    if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 2) })
+    if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 2, options) })
     if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}&page=2` })
   }
 
@@ -254,6 +274,7 @@ async function runIndexWave(
   suppliers: LiveSupplierName[],
   rows: LiveRow[],
   deadline: number,
+  options?: LiveSearchOptions,
 ): Promise<Outcome[]> {
   const covered = new Set(rows.map(row => row.supplier))
   const targets = suppliers
@@ -262,6 +283,9 @@ async function runIndexWave(
     .filter((target): target is { name: LiveSupplierName; route: IndexRoute } => Boolean(target.route))
   if (targets.length === 0 || !term.trim() || Date.now() + 6000 > deadline) return []
 
+  /* Market-scoped term: index-backed suppliers (jo apni page-age se nahi
+     padhe jaate) country hint ke saath local listings laate hain. */
+  const scopedTerm = options ? marketTerm(term, options) : term
   /* With a reader key the index is asked once per supplier, limited to that
      supplier's own site: the search API is the only index that answers a server
      read now, and `X-Site` keeps each answer to the one domain. Three run at a
@@ -273,7 +297,7 @@ async function runIndexWave(
       if (Date.now() + 5000 > deadline) break
       const batch = targets.slice(start, start + 3)
       const answers = await Promise.all(batch.map(target =>
-        readSearchApi(term, target.route.host, key, deadline).catch(() => [] as IndexEntry[])))
+        readSearchApi(scopedTerm, target.route.host, key, deadline).catch(() => [] as IndexEntry[])))
       batch.forEach((target, index) => outcomes.push(indexOutcome(target, answers[index], term)))
     }
     /* A supplier left out by the budget still gets a status line. */
@@ -287,8 +311,8 @@ async function runIndexWave(
 
   const hosts = targets.map(target => target.route.host)
   const query = hosts.length > 1
-    ? `${term} (${hosts.map(host => `site:${host}`).join(' OR ')})`
-    : `site:${hosts[0]} ${term}`
+    ? `${scopedTerm} (${hosts.map(host => `site:${host}`).join(' OR ')})`
+    : `site:${hosts[0]} ${scopedTerm}`
 
   const combined = await readIndexQuery(query, deadline)
   const outcomes = targets.map(target => indexOutcome(target, combined, term))
@@ -301,7 +325,7 @@ async function runIndexWave(
     if (Date.now() + 5000 > deadline) break
     const batch = missed.slice(start, start + 4)
     await Promise.all(batch.map(async target => {
-      const entries = await readIndexQuery(`site:${target.route.host} ${term}`, deadline)
+      const entries = await readIndexQuery(`site:${target.route.host} ${scopedTerm}`, deadline)
       const answer = indexOutcome(target, entries, term)
       if (answer.rows.length > 0) outcomes[targets.indexOf(target)] = answer
     }))
@@ -680,9 +704,9 @@ export async function runLiveSearchStream(
  * what keeps a real keyword from coming back empty when the reader drops a burst
  * of page reads.
  */
-async function rescueRows(term: string, scoped?: LiveSupplierName): Promise<LiveRow[]> {
+async function rescueRows(term: string, scoped?: LiveSupplierName, options?: LiveSearchOptions): Promise<LiveRow[]> {
   if (!term.trim()) return []
-  const query = `${term.trim()} wholesale buy`
+  const query = `${marketTerm(term, options)} wholesale buy`
   try {
     const text = await readPage(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, false, 20000)
     const rows: LiveRow[] = []
@@ -738,6 +762,7 @@ async function readSuppliers(
     wanted.filter(name => !pageSuppliers.has(name)),
     [],
     deadline,
+    options,
   )
 
   const outcomes = await runPool(plan, deadline, 8, onOutcome)
@@ -755,6 +780,7 @@ async function readSuppliers(
     items = dedupeRows(await rescueRows(
       options.q,
       options.supplier && options.supplier !== 'all' ? options.supplier : undefined,
+      options,
     ))
     /* Group the rescue rows per supplier so each one can be painted at once. */
     const bySupplier = new Map<LiveSupplierName, LiveRow[]>()

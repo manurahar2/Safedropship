@@ -25,7 +25,7 @@ import { LIVE_SUPPLIER_NAMES, type LiveSupplierName } from './_liveParse.js'
 import { runLiveSearch, runLiveSearchStream } from './_liveSearch.js'
 import { isCachedKeyword, quotaMessage, takeSearch } from './_rateLimit.js'
 
-type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean; force?: boolean }
+type Body = { q?: string; supplier?: string; trending?: boolean; stream?: boolean; force?: boolean; market?: string }
 
 const asSupplier = (value: unknown): LiveSupplierName | 'all' => {
   if (typeof value !== 'string') return 'all'
@@ -49,7 +49,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   /* A forced read ignores the cache and the bundled snapshot: it is what the
      Refresh button and the snapshot generator ask for. */
   const force = body.force === true || req.query?.force === '1'
-  const options = { q: query, supplier, trending, force }
+  const market = String(body.market ?? (typeof req.query?.market === 'string' ? req.query.market : '') ?? '').trim() || 'all'
+  const options = { q: query, supplier, trending, force, market }
 
   if (!trending && query.length < 2) {
     send(res, 400, { ok: false, error: 'Enter at least two characters to search.' })

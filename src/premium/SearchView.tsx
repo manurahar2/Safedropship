@@ -7,7 +7,7 @@ import {
   cachedSearch, claimPrefetch, fetchSupplierUrl, prefetchSearch, searchLive, trendFromSource,
   type LiveResult, type LiveSupplierName,
 } from './live'
-import { isProductUrl, type SupplierId, type TrendProduct } from './catalog'
+import { isProductUrl, MARKETS, type MarketId, type SupplierId, type TrendProduct } from './catalog'
 import { KEYS, defaultDescription, useStored, type ImportedProduct } from './store'
 import {
   applyPricing, estimateShipping, usePricingRule, type PricedProduct,
@@ -44,11 +44,18 @@ export default function SearchView() {
   const [singleUnit, setSingleUnit] = useState(false)
   /* A repeat search paints its saved answer in the very commit that mounts this
      route, so the click lands on cards instead of an empty grid. */
-  const [result, setResult] = useState<LiveResult | null>(() => (
-    query.trim() && !isProductUrl(query)
-      ? cachedSearch(query, { supplier: (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all' })
+  const [result, setResult] = useState<LiveResult | null>(() => {
+    /* Saved market ko bhi lazy padho taaki pehla paint sahi country ke cached
+       rows ke saath ho. */
+    let savedMarket: MarketId | 'all' = 'all'
+    try {
+      const raw = localStorage.getItem('safedropship.market') as MarketId | 'all' | null
+      if (raw && (raw === 'all' || MARKETS.includes(raw))) savedMarket = raw
+    } catch { /* storage disabled */ }
+    return query.trim() && !isProductUrl(query)
+      ? cachedSearch(query, { supplier: (supplierFilter === 'all' ? 'all' : supplierFilter) as LiveSupplierName | 'all', market: savedMarket })
       : null
-  ))
+  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   /* Slow link: stop blocking on the skeleton, keep reading in the background. */
@@ -58,8 +65,19 @@ export default function SearchView() {
   const [answered, setAnswered] = useState(0)
   const [visible, setVisible] = useState(60)
   const [pushing, setPushing] = useState('')
+  const [market, setMarket] = useState<MarketId | 'all'>(() => {
+    try {
+      const saved = localStorage.getItem('safedropship.market') as MarketId | 'all' | null
+      return saved && (saved === 'all' || MARKETS.includes(saved)) ? saved : 'all'
+    } catch {
+      return 'all'
+    }
+  })
   const [imported, setImported] = useStored<ImportedProduct[]>(KEYS.imported, [])
   const [rule] = usePricingRule()
+  useEffect(() => {
+    try { localStorage.setItem('safedropship.market', market) } catch {/* storage disabled */}
+  }, [market])
   const { stores } = useStoreConnections()
   const latest = useRef(0)
   /* One read at a time: a new search cancels the one it replaces. */
@@ -140,7 +158,7 @@ export default function SearchView() {
         budgetTimer.current = budgetId
         /* A saved answer for this keyword paints on the first frame; the fresh
            read replaces it when it lands, so the grid is never blank. */
-        const saved = force || isProductUrl(trimmed) ? null : cachedSearch(trimmed, { supplier: only })
+        const saved = force || isProductUrl(trimmed) ? null : cachedSearch(trimmed, { supplier: only, market })
         if (saved) setResult(saved)
         else setResult(null)
         /* A pasted product URL is read as that exact page, not as a keyword. */
@@ -167,8 +185,8 @@ export default function SearchView() {
         /* A prefetch started while the seller was typing has already asked the
            suppliers, so pressing Search follows it: what it has paints at once,
            the rest keeps arriving, and nothing is read twice. */
-        const read = () => searchLive(trimmed, { supplier: only, force, onPartial, signal: controller.signal })
-        const warm = force ? null : claimPrefetch(trimmed, only)
+        const read = () => searchLive(trimmed, { supplier: only, market, force, onPartial, signal: controller.signal })
+        const warm = force ? null : claimPrefetch(trimmed, only, market)
         if (!warm) return read()
         warm.partials.forEach(onPartial)
         const stop = warm.listen(onPartial)
@@ -205,7 +223,7 @@ export default function SearchView() {
         setLoading(false)
         setSearchBusy(false)
       })
-  }, [absorb, setSearchBusy])
+  }, [absorb, setSearchBusy, market])
 
   /* Keep the box in step with a search submitted elsewhere, without an effect. */
   const [lastQuery, setLastQuery] = useState(query)
@@ -219,16 +237,16 @@ export default function SearchView() {
      answer paints on the first frame of that read. */
   useEffect(() => {
     run(query.trim(), supplier)
-  }, [query, supplier, searchTick, run])
+  }, [query, supplier, searchTick, run, market])
 
   /* Warm the read while the seller is still typing, so the click lands on rows
      that are already arriving instead of an empty grid. */
   useEffect(() => {
     const trimmed = term.trim()
     if (trimmed.length < 3 || trimmed === query.trim() || isProductUrl(trimmed)) return
-    const timer = window.setTimeout(() => prefetchSearch(trimmed, supplier), 300)
+    const timer = window.setTimeout(() => prefetchSearch(trimmed, supplier, market), 300)
     return () => window.clearTimeout(timer)
-  }, [term, query, supplier])
+  }, [term, query, supplier, market])
 
   const items = result?.items ?? []
 
@@ -317,7 +335,44 @@ export default function SearchView() {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="flex gap-3 items-start">
+      <aside aria-label="Market / country filter" className="sd-card sticky top-[72px] z-10 hidden w-44 shrink-0 self-start p-2 md:block">
+        <div className="px-1 pb-1.5 pt-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">Country / Market</div>
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => { setMarket('all'); setVisible(60) }}
+            aria-pressed={market === 'all'}
+            className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] ${market === 'all' ? 'font-bold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+            style={market === 'all' ? { background: 'var(--sd-s)' } : undefined}
+          >
+            <span>All Regions</span>
+            <span className={`text-[10px] ${market === 'all' ? 'opacity-80' : 'text-slate-400'}`}>{items.length}</span>
+          </button>
+          {MARKETS.map(marketChoice => {
+            const count = items.filter(item => item.market === marketChoice).length
+            const active = market === marketChoice
+            return (
+              <button
+                key={marketChoice}
+                type="button"
+                onClick={() => { setMarket(marketChoice); setVisible(60) }}
+                aria-pressed={active}
+                className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] ${active ? 'font-bold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                style={active ? { background: 'var(--sd-s)' } : undefined}
+              >
+                <span>{marketChoice === 'UK' ? 'United Kingdom' : marketChoice === 'USA' ? 'United States' : marketChoice}</span>
+                <span className={`text-[10px] ${active ? 'opacity-80' : 'text-slate-400'}`}>{count}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 px-1 text-[10px] leading-snug text-slate-400">
+          Ship-to country: search isi desh ke local listings se aati hai.
+        </p>
+      </aside>
+
+      <div className="min-w-0 flex-1 space-y-3">
       <form
         onSubmit={event => { event.preventDefault(); search(term) }}
         className="sd-card sticky top-0 z-20 space-y-2 p-2.5"
@@ -478,11 +533,10 @@ export default function SearchView() {
           </button>
         </div>
       )}
+      </div>
     </div>
   )
 }
-
-/** The ten sources the dropdown offers, in the order the seller expects them. */
 const SOURCE_OPTIONS: { id: SupplierId; label: string }[] = [
   { id: 'AliExpress', label: 'AliExpress' },
   { id: 'Alibaba', label: 'Alibaba' },

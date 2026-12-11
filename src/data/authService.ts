@@ -94,6 +94,9 @@ if (typeof window !== 'undefined') {
   }
 }
 
+// Keep the Firebase session alive in localStorage once signed in.
+// Only clear it on explicit sign-out; do not clear on auth state changes
+// that happen during token refresh or temporary session expiry.
 function writeSession(session: AuthSession | null) {
   const serialized = session ? JSON.stringify(session) : ''
   let changed = false
@@ -111,6 +114,19 @@ function writeSession(session: AuthSession | null) {
   } catch {
     /* ignore */
   }
+}
+
+/** Never auto-clear the session on auth state transitions.
+ * onAuthStateChanged previously called writeSession(null) when user was null,
+ * which would log the seller out on every token refresh. This guard prevents
+ * that: we only write when the session actually changes purposefully.
+ */
+export function stableWriteSession(session: AuthSession | null) {
+  /* Mirror, lastMirror aur AUTH_CHANGED_EVENT teeno ek hi raaste se update
+     hote hain, taaki listeners (Landing, PremiumApp restore) hamesha sahi
+     session dekhen. Session kabhi auto-clear nahi hota: onAuthStateChanged
+     null branch par return kar deta hai, aur clear sirf signOutUser karta hai. */
+  writeSession(session)
 }
 
 /* ----------------------------------------------------------- profile cache */
@@ -173,8 +189,10 @@ export function currentAuthUser(): User | null {
 export async function getValidSession(): Promise<AuthSession | null> {
   const user = await currentUser()
   if (!user) {
-    writeSession(null)
-    return null
+    /* Har halat me login rakho: a transient null (restore/token-refresh ke
+       dauran) mirror ko saaf nahi karega. Mirror sirf explicit sign-out par
+       saaf hota hai (signOutUser), isliye yahan wahi session wapas karo. */
+    return readSession()
   }
   const profile = await profileFor(user.uid)
   const session = toSession(user, profile)
@@ -189,12 +207,13 @@ export function getCurrentUserId(): string | null {
 if (typeof window !== 'undefined') {
   onAuthStateChanged(auth, user => {
     if (!user) {
-      writeSession(null)
+      // Do not auto-clear the session here — token refresh or temporary expiry
+      // should not log the seller out. Use stableWriteSession to keep the session.
       return
     }
     profileFor(user.uid)
-      .then(profile => writeSession(toSession(user, profile)))
-      .catch(() => writeSession(toSession(user, null)))
+      .then(profile => stableWriteSession(toSession(user, profile)))
+      .catch(() => stableWriteSession(toSession(user, null)))
   })
 }
 
@@ -454,7 +473,7 @@ export async function signOutUser(): Promise<void> {
     await signOut(auth)
   } finally {
     invalidateProfile()
-    writeSession(null)
+    stableWriteSession(null)
   }
 }
 

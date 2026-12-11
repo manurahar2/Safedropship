@@ -10,7 +10,7 @@ import { type CollectionId, type SupplierId, type TrendProduct } from './catalog
 import { liveProductById } from './live'
 import { KEYS, useStored } from './store'
 import { apiService } from '../data/apiService'
-import { getCurrentUserId, signOutUser } from '../data/authService'
+import { AUTH_CHANGED_EVENT, getCurrentUserId, readSession, signOutUser } from '../data/authService'
 import { useStore } from '../data/useStore'
 import TopBar from './TopBar'
 import CategoryStrip from './CategoryStrip'
@@ -164,6 +164,27 @@ export default function PremiumApp({ initialView = 'home', initialQuery = '' }: 
       window.removeEventListener('safedropship:logout', logout)
     }
   }, [notify])
+
+  /* Refresh par login wapas lao: Firebase session mirror (readSession) se
+     workspace auth dobara bharo agar kabhi khaali ho. Yeh sirf padhta hai,
+     kabhi session saaf nahi karta — logout sirf explicit sign-out par hota hai. */
+  useEffect(() => {
+    const restore = () => {
+      if (apiService.getState().auth) return
+      const session = readSession()
+      if (!session?.user?.email) return
+      const meta = session.user.user_metadata
+      apiService.auth.signIn({
+        name: meta?.name ?? session.user.email.split('@')[0],
+        email: session.user.email,
+        role: (meta?.role as 'seller' | 'supplier' | 'prep') ?? 'seller',
+        company: meta?.company,
+      })
+    }
+    restore()
+    window.addEventListener(AUTH_CHANGED_EVENT, restore)
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, restore)
+  }, [])
 
   const user: PremiumUser | null = auth
     ? { name: auth.name, email: auth.email, id: accountIdFor(auth.email || auth.name), role: auth.role }

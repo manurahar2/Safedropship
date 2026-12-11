@@ -105,7 +105,11 @@ export function prewarmed(input: {
   q: string
   supplier?: string
   trending?: boolean
+  market?: string
 }): CachedSearch | null {
+  /* Snapshot sirf bina-market (all) searches ke liye hai: market wala search
+     hamesha fresh padha jaata hai taaki country-targeted rows hi aayen. */
+  if (input.market && input.market !== 'all') return null
   const q = input.q.trim()
   const supplier = input.supplier ?? 'all'
   const trending = input.trending ?? !q
@@ -120,11 +124,12 @@ export function prewarmed(input: {
   return { ...entry.data, items: entry.data.items.filter(row => (row.supplier as string) !== 'Amazon') }
 }
 
-/** One entry per supplier filter and keyword, e.g. `all:phone case`. */
-export function cacheKeyFor(input: { q: string; supplier?: string; trending?: boolean }): string {
+/** One entry per supplier & market filter and keyword, e.g. `all:USA:phone case`. */
+export function cacheKeyFor(input: { q: string; supplier?: string; trending?: boolean; market?: string }): string {
   const supplier = input.supplier ?? 'all'
+  const market = input.market ?? 'all'
   const trending = input.trending ?? !input.q.trim()
-  return `v${CACHE_VERSION}:${supplier}:${trending ? 'trending' : input.q.trim().toLowerCase()}`
+  return `v${CACHE_VERSION}:${supplier}:${market}:${trending ? 'trending' : input.q.trim().toLowerCase()}`
 }
 
 const documentId = (key: string) =>

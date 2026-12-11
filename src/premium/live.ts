@@ -17,7 +17,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { apiFetch } from '../data/apiClient'
 import { getStored, setStored, KEYS } from './store'
 import { estimateShipping, PLATFORM_FEE_RATE } from './pricing'
-import type { SupplierId, TrendProduct } from './catalog'
+import type { MarketId, SupplierId, TrendProduct } from './catalog'
 import {
   decode, dedupeRows, hydrateRow, hydrationTargets, INDEX_ROUTES, indexRowTitle, isBlocked, money, parseProductDetail,
   parseSearchIndex, parseSupplierPage, supplierForUrl, tidyIndexTitle,
@@ -95,6 +95,10 @@ export type LiveResult = {
   proxyNote?: string
   /** Set when the result is one pasted product page rather than a keyword search. */
   urlRead?: string
+  /** The ship-to market this search was scoped to, when one was picked. */
+  market?: MarketId | 'all'
+  /** Ship-to market label for display, e.g. 'USA', 'UK'. */
+  marketLabel?: string
 }
 
 type Row = LiveRow
@@ -118,8 +122,8 @@ function saveCache(key: string, items: TrendProduct[], source: LiveSource, pages
  * One name for a keyword: the saved answer, the prefetch and the live read all
  * look a search up under this key, so none of them can miss the others' work.
  */
-const searchKey = (term: string, supplier: SupplierId | 'all', trending = false) =>
-  `live${CACHE_VERSION}:${supplier}:${trending ? 'trending' : term.trim().toLowerCase()}`
+const searchKey = (term: string, supplier: SupplierId | 'all', trending = false, market = 'all') =>
+  `live${CACHE_VERSION}:${supplier}:${market}:${trending ? 'trending' : term.trim().toLowerCase()}`
 
 /**
  * A saved answer for a keyword, even when it is older than the TTL. The page
@@ -130,19 +134,20 @@ export function cachedSearch(term: string, options: SearchOptions = {}): LiveRes
   const keyword = term.trim()
   const trending = options.trending ?? !keyword
   const supplier = options.supplier ?? 'all'
-  const entry = cache()[searchKey(keyword, supplier, trending)]
+  const entry = cache()[searchKey(keyword, supplier, trending, options.market ?? 'all')]
   if (!entry || entry.items.length === 0) return null
-  return resultFromEntry(entry, supplier)
+  return resultFromEntry(entry, supplier, options.market ?? 'all')
 }
 
 /** Turns one saved snapshot into the same result shape a live read returns. */
-function resultFromEntry(entry: CacheEntry, supplier: SupplierId | 'all'): LiveResult {
+function resultFromEntry(entry: CacheEntry, supplier: SupplierId | 'all', market: MarketId | 'all' = 'all'): LiveResult {
   return {
     items: entry.items,
     fetchedAt: entry.at,
     source: entry.source ?? 'browser',
     pagesRead: entry.pages ?? 0,
     cached: true,
+    market,
     statuses: LIVE_SUPPLIERS.filter(id => supplier === 'all' || id === supplier).map(id => {
       const count = entry.items.filter(item => item.supplier === id).length
       return {
@@ -215,7 +220,7 @@ function suggestedRetail(cost: number): number {
 }
 
 /** A live row in the shape the cards, filters and pricing engine already read. */
-export function toTrendProduct(row: Row): TrendProduct {
+export function toTrendProduct(row: Row, market: MarketId | 'all' = 'all'): TrendProduct {
   const image = proxiedImage(row.image)
   /* Some suppliers (CJ, DHgate, Zendrop) publish a product page without a price.
      A cost of zero is kept as zero so the card can say “price on supplier page”
@@ -228,7 +233,7 @@ export function toTrendProduct(row: Row): TrendProduct {
     title: row.title,
     image,
     gallery: [image],
-    market: 'USA',
+    market: market === 'all' ? 'USA' : market,
     marketBadge: row.collection ? 'Supplier page' : row.sold ?? 'Live',
     collections: ['in-demand'],
     supplier: row.supplier,
@@ -281,12 +286,13 @@ function alignStatuses(statuses: LiveStatus[], items: TrendProduct[]): LiveStatu
 
 const slug = (term: string) => encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))
 
-const targetFor = (supplier: SupplierId, term: string, page = 1) => {
+const targetFor = (supplier: SupplierId, term: string, page = 1, market: MarketId | 'all' = 'all') => {
   if (supplier === 'Alibaba') return `https://www.alibaba.com/trade/search?SearchText=${encodeURIComponent(term)}`
   if (supplier === 'Banggood') return `https://www.banggood.com/search/${encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))}.html`
   if (supplier === '1688') return `https://www.1688.com/en/product-search/${slug(term)}.html`
   if (supplier === 'LightInTheBox') return `https://www.lightinthebox.com/search?q=${encodeURIComponent(term)}`
-  return `https://www.aliexpress.us/w/wholesale-${slug(term)}.html?page=${page}`
+  const host = market === 'UK' ? 'aliexpress.co.uk' : market === 'Canada' ? 'aliexpress.ca' : market === 'Australia' ? 'aliexpress.com.au' : market === 'Europe' ? 'aliexpress.eu' : 'aliexpress.us'
+  return `https://www.${host}/w/wholesale-${slug(term)}.html?page=${page}`
 }
 
 /**
@@ -298,6 +304,7 @@ async function readIndexPages(
   supplier: LiveSupplierName,
   term: string,
   signal?: AbortSignal,
+  market: MarketId | 'all' = 'all',
 ): Promise<{ rows: Row[]; collections: boolean; error: string }> {
   const site = INDEX_ROUTES[supplier]
     ?? (supplier === 'Made-in-China'
@@ -305,7 +312,8 @@ async function readIndexPages(
       : null)
   if (!site) return { rows: [], collections: false, error: 'no route for that supplier' }
 
-  const query = `site:${site.host} ${term}`
+  const scopedTerm = market !== 'all' && term.trim() ? `${term} ${market}` : term
+  const query = `site:${site.host} ${scopedTerm}`
   let lastError = ''
   for (const endpoint of [
     `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
@@ -395,6 +403,8 @@ async function hydrateIndexRows(rows: Row[], signal?: AbortSignal, scoped?: Live
 type SearchOptions = {
   supplier?: SupplierId | 'all'
   signal?: AbortSignal
+  /** Ship-to market (USA/UK/Canada/Australia/Europe); `all` = worldwide. */
+  market?: MarketId | 'all'
   /** Browsing (no keyword): merge a few trending keywords, cache for an hour. */
   trending?: boolean
   /** Ignore the saved snapshot and read the storefronts again. */
@@ -435,11 +445,12 @@ async function readThroughProxy(
   trending: boolean,
   signal?: AbortSignal,
   force = false,
+  market: MarketId | 'all' = 'all',
 ): Promise<{ result: LiveResult | null; note: string }> {
   try {
     const response = await apiFetch('/api/live-search', {
       method: 'POST',
-      body: JSON.stringify({ q: keyword, supplier, trending, ...(force ? { force: true } : {}) }),
+      body: JSON.stringify({ q: keyword, supplier, trending, market, ...(force ? { force: true } : {}) }),
       signal,
     })
     const payload = (await response.json().catch(() => null)) as ProxyPayload | null
@@ -449,7 +460,7 @@ async function readThroughProxy(
       return { result: null, note: reason }
     }
     const rows = relevantRows((payload.items ?? []) as Row[], keyword)
-    const items = rows.map(row => toTrendProduct(row))
+    const items = rows.map(row => toTrendProduct(row, market))
     if (items.length === 0) {
       return {
         result: null,
@@ -467,6 +478,7 @@ async function readThroughProxy(
         source: 'server',
         pagesRead: payload.pagesRead ?? 0,
         ...(cachedAt ? { cached: true } : {}),
+        market,
       },
       note: '',
     }
@@ -495,12 +507,13 @@ async function readThroughProxyStream(
   onPartial: (items: TrendProduct[], supplier: SupplierId | 'all') => void,
   signal?: AbortSignal,
   force = false,
+  market: MarketId | 'all' = 'all',
 ): Promise<{ result: LiveResult | null; note: string }> {
   let note = ''
   try {
     const response = await apiFetch('/api/live-search', {
       method: 'POST',
-      body: JSON.stringify({ q: keyword, supplier, trending, stream: true, ...(force ? { force: true } : {}) }),
+      body: JSON.stringify({ q: keyword, supplier, trending, market, stream: true, ...(force ? { force: true } : {}) }),
       signal,
     })
     if (!response.ok || !response.body) {
@@ -519,7 +532,7 @@ async function readThroughProxyStream(
       if (!payload || payload.ok === false || !payload.items?.length) {
         return { result: null, note: payload?.error ?? 'the supplier pages returned no products' }
       }
-      const items = relevantRows(payload.items as Row[], keyword).map(row => toTrendProduct(row))
+                const items = relevantRows(payload.items as Row[], keyword).map(row => toTrendProduct(row, market))
       if (items.length === 0) {
         return { result: null, note: keyword ? `no “${keyword}” listing in that reply` : 'the supplier pages returned no products' }
       }
@@ -561,14 +574,14 @@ async function readThroughProxyStream(
         if (event.type === 'rows' && event.rows?.length) {
           const fresh: TrendProduct[] = []
           for (const row of relevantRows(event.rows, keyword)) {
-            const product = toTrendProduct(row)
+            const product = toTrendProduct(row, market)
             if (seen.has(product.id)) continue
             seen.add(product.id)
             fresh.push(product)
           }
           if (fresh.length > 0) onPartial(fresh, event.supplier ?? supplier)
         } else if (event.type === 'done' && event.items) {
-          const items = relevantRows(event.items, keyword).map(row => toTrendProduct(row))
+          const items = relevantRows(event.items, keyword).map(row => toTrendProduct(row, market))
           final = {
             items,
             statuses: alignStatuses(event.statuses ?? [], items),
@@ -590,28 +603,24 @@ async function readThroughProxyStream(
   }
 }
 
-/**
- * Runs the keyword against the live suppliers. The proxy reads first; only when
- * it is unavailable does this browser read the storefronts, and then the result
- * carries `source: 'browser'` so the page can state its cap. One supplier
- * failing never blanks the page: its status says why and the others still answer.
- */
+/** Server proxy na ho to browser me chalane wala country-targeted search. */
 export async function searchLive(term: string, options: SearchOptions = {}): Promise<LiveResult> {
   const keyword = term.trim()
   const trending = options.trending ?? !keyword
   const supplier = options.supplier ?? 'all'
-  const cacheKey = searchKey(keyword, supplier, trending)
+  const market = options.market ?? 'all'
+  const cacheKey = searchKey(keyword, supplier, trending, market)
   const ttl = trending ? TTL_TRENDING : TTL_SEARCH
 
   const entry = options.force ? null : cached(cacheKey, ttl)
   if (entry) {
     saveIndex(entry.items)
-    return resultFromEntry(entry, supplier)
+    return resultFromEntry(entry, supplier, market)
   }
 
   const proxy = options.onPartial
-    ? await readThroughProxyStream(keyword, supplier, trending, options.onPartial, options.signal, options.force === true)
-    : await readThroughProxy(keyword, supplier, trending, options.signal, options.force === true)
+    ? await readThroughProxyStream(keyword, supplier, trending, options.onPartial, options.signal, options.force === true, market)
+    : await readThroughProxy(keyword, supplier, trending, options.signal, options.force === true, market)
   if (proxy.result) {
     saveCache(cacheKey, proxy.result.items, 'server', proxy.result.pagesRead)
     saveIndex(proxy.result.items)
@@ -642,7 +651,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   const emitFresh = () => {
     if (!options.onPartial) return
     const fresh = relevantRows(dedupeRows(readings.flatMap(reading => reading.rows)), keyword)
-      .map(toTrendProduct)
+      .map(row => toTrendProduct(row, market))
       .filter(item => !emitted.has(item.id))
     if (fresh.length === 0) return
     fresh.forEach(item => emitted.add(item.id))
@@ -669,7 +678,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
               return
             }
           }
-          const text = await readPage(targetFor(id, searchTerm, page), options.signal)
+          const text = await readPage(targetFor(id, searchTerm, page, market), options.signal)
           readings.push({ supplier: id, rows: parseSupplierPage(id, text), error: '' })
         } catch (error) {
           if (options.signal?.aborted) throw error
@@ -683,7 +692,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     .filter(id => INDEX_ROUTES[id] || id === 'Made-in-China')
     .map(id => async () => {
       try {
-        const result = await readIndexPages(id, searchTerm, options.signal)
+        const result = await readIndexPages(id, searchTerm, options.signal, market)
         readings.push({ supplier: id, ...result })
       } catch (error) {
         if (options.signal?.aborted) throw error
@@ -713,7 +722,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
   if (rows.length === 0 && keyword.trim()) {
     try {
       const text = await readPage(
-        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`${keyword.trim()} wholesale buy`)}`,
+        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`${keyword.trim()}${market !== 'all' ? ` ${market}` : ''} wholesale buy`)}`,
         options.signal,
       )
       rows = dedupeRows(parseSearchIndex(text).flatMap(entry => {
@@ -743,7 +752,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     : undefined
   rows = relevantRows(await hydrateIndexRows(rows, options.signal, scoped), keyword)
 
-  const items = rows.map(toTrendProduct)
+  const items = rows.map(row => toTrendProduct(row, market))
   const pagesRead = readings.filter(reading => reading.rows.length > 0).length
   if (items.length > 0) saveCache(cacheKey, items, 'browser', pagesRead)
   saveIndex(items)
@@ -767,7 +776,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     }
   })
 
-  return { items, statuses, fetchedAt: Date.now(), source: 'browser', pagesRead, proxyNote: proxy.note }
+  return { items, statuses, fetchedAt: Date.now(), source: 'browser', pagesRead, proxyNote: proxy.note, market }
 }
 
 /* -------------------------------------------------------------- warm reads */
@@ -792,20 +801,21 @@ async function warmGuestRead(
   key: string,
   keyword: string,
   emit: (items: TrendProduct[]) => void,
+  market: MarketId | 'all' = 'all',
 ): Promise<Row[]> {
   const running = warmPending.get(key)
   if (running) return running
   if (Date.now() - warmStartedAt < WARM_GAP) return []
   warmStartedAt = Date.now()
 
-  const task = readPage(targetFor('AliExpress', keyword, 1))
+  const task = readPage(targetFor('AliExpress', keyword, 1, market))
     .then(text => {
       const rows = parseSupplierPage('AliExpress', text)
       if (rows.length > 0) {
         warmReads.set(key, { at: Date.now(), rows })
         /* Keep only the newest keywords: a warm read is a hint, not a store. */
         for (const old of [...warmReads.keys()].slice(0, Math.max(0, warmReads.size - WARM_KEEP))) warmReads.delete(old)
-        emit(relevantRows(rows, keyword).map(toTrendProduct))
+        emit(relevantRows(rows, keyword).map(row => toTrendProduct(row, market)))
       }
       return rows
     })
@@ -849,10 +859,10 @@ const prefetches = new Map<string, PrefetchJob>()
 let prefetchAbort: AbortController | null = null
 
 /** Starts reading a keyword in the background; a no-op when it is already saved. */
-export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all'): void {
+export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all', market: MarketId | 'all' = 'all'): void {
   const keyword = term.trim()
   if (keyword.length < 3) return
-  const key = searchKey(keyword, supplier)
+  const key = searchKey(keyword, supplier, false, market)
   if (prefetches.has(key) || cached(key, TTL_SEARCH)) return
 
   prefetchAbort?.abort()
@@ -867,6 +877,7 @@ export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all
   prefetches.set(key, job)
   job.result = searchLive(keyword, {
     supplier,
+    market,
     proxyOnly: true,
     signal: controller.signal,
     onPartial: share,
@@ -879,7 +890,7 @@ export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all
       if (supplier !== 'all' && supplier !== 'AliExpress') return result
       /* Warm in the background: the click picks this page up inside its own read,
          so nothing here is blocked and the page is never fetched twice. */
-      void warmGuestRead(key, keyword, share)
+      void warmGuestRead(key, keyword, share, market)
       return result
     })
     .finally(() => {
@@ -893,8 +904,8 @@ export function prefetchSearch(term: string, supplier: SupplierId | 'all' = 'all
  * follows the read that is already in flight instead of asking the suppliers a
  * second time. Replaying its rows makes the click paint immediately.
  */
-export function claimPrefetch(term: string, supplier: SupplierId | 'all' = 'all'): PrefetchHandle | null {
-  const job = prefetches.get(searchKey(term, supplier))
+export function claimPrefetch(term: string, supplier: SupplierId | 'all' = 'all', market: MarketId | 'all' = 'all'): PrefetchHandle | null {
+  const job = prefetches.get(searchKey(term, supplier, false, market))
   if (!job) return null
   return {
     partials: job.partials.slice(),
