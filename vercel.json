@@ -2,10 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "trailingSlash": false,
   "functions": {
-    "api/live-search.ts": { "maxDuration": 60 },
-    "api/search-products.ts": { "maxDuration": 60 },
-    "api/discover-products.ts": { "maxDuration": 30 },
-    "api/import-url.ts": { "maxDuration": 30 },
+    "api/live-search.ts": { "maxDuration": 300 },
+    "api/search-products.ts": { "maxDuration": 300 },
+    "api/discover-products.ts": { "maxDuration": 120 },
+    "api/import-url.ts": { "maxDuration": 60 },
     "api/amazon.ts": { "maxDuration": 300 }
   },
   "rewrites": [
