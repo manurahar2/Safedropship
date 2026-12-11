@@ -391,17 +391,19 @@ export async function autofillProduct(input: {
       { itemName: product.title },
       { keywords: words.slice(0, 6).join(' ') },
     ].filter(attempt => attempt.keywords || attempt.itemName)
-    let lastError = ''
+    const log: string[] = []
     for (const attempt of tries) {
+      const label = attempt.keywords ? `keywords "${attempt.keywords}"` : 'item name'
       const found = await searchProductTypes({
         accessToken: input.accessToken,
         marketplace: input.marketplace,
         ...attempt,
       })
       if (!found.ok) {
-        lastError = found.error
+        log.push(`${label}: ${found.error}`)
         continue
       }
+      log.push(`${label}: ${found.candidates.length} types`)
       if (found.candidates.length > 0) {
         candidates = found.candidates
         break
@@ -410,7 +412,7 @@ export async function autofillProduct(input: {
     if (candidates.length === 0) {
       return {
         ok: false,
-        error: lastError || `Amazon knows no product type for "${product.title.slice(0, 80)}".`,
+        error: `Amazon found no product type for "${product.title.slice(0, 60)}" (${log.join('; ')}).`,
       }
     }
   }
