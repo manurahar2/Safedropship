@@ -210,7 +210,7 @@ export function buildFeedMessages(
     if (item.material) attributes.material = text(item.material)
     if (item.color) attributes.color = text(item.color)
     if (item.listPrice) {
-      attributes.list_price = [{ value_with_tax: item.listPrice, currency: meta.currency, marketplace_id: meta.id }]
+      attributes.list_price = [{ value: item.listPrice, currency: meta.currency, marketplace_id: meta.id }]
     }
     if (item.numberOfItems) attributes.number_of_items = [{ value: item.numberOfItems, marketplace_id: meta.id }]
     if (item.partNumber) attributes.part_number = [{ value: item.partNumber, marketplace_id: meta.id }]
