@@ -28,6 +28,8 @@ export const SOURCING_SUPPLIERS: SourcingSupplier[] = [
   { id: 'Global Sources', label: 'Global Sources', live: true, note: 'Global Sources blocks automated reads, so its keyword and manufacturer pages are found through the public search index.' },
   { id: 'Spocket', label: 'Spocket', live: true, note: 'Spocket keeps its catalogue behind a login, so its products are found through the public search index and open on Spocket.' },
   { id: 'Zendrop', label: 'Zendrop', live: true, note: 'Zendrop keeps its catalogue behind a login, so its products are found through the public search index and open on Zendrop.' },
+  { id: 'Deezer', label: 'Deezer', live: false, note: 'Deezer has no public keyword search this app can read, so its products are not listed here. Paste a Deezer product URL, or open the search on Deezer directly.' },
+  { id: 'AutoDS', label: 'AutoDS', live: false, note: 'AutoDS needs a seller login for its catalogue, so its products are not listed here. Paste an AutoDS product URL, or open the search on AutoDS directly.' },
 ]
 
 /** Suppliers whose search results the app reads live today. */

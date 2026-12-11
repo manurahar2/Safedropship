@@ -484,7 +484,6 @@ export default function SearchView() {
 
 /** The ten sources the dropdown offers, in the order the seller expects them. */
 const SOURCE_OPTIONS: { id: SupplierId; label: string }[] = [
-  { id: 'Amazon', label: 'Amazon' },
   { id: 'AliExpress', label: 'AliExpress' },
   { id: 'Alibaba', label: 'Alibaba' },
   { id: '1688', label: '1688' },
@@ -495,6 +494,8 @@ const SOURCE_OPTIONS: { id: SupplierId; label: string }[] = [
   { id: 'LightInTheBox', label: 'LightInTheBox' },
   { id: 'Temu', label: 'Temu' },
   { id: 'Global Sources', label: 'Global Sources' },
+  { id: 'Deezer', label: 'Deezer' },
+  { id: 'AutoDS', label: 'AutoDS' },
 ]
 
 /**

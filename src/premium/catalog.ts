@@ -15,9 +15,9 @@ export type CollectionId =
 
 export type MarketId = 'USA' | 'UK' | 'Canada' | 'Australia' | 'Europe'
 export type SupplierId =
-  | 'Amazon' | 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood' | '1688' | 'DHgate' | 'Temu'
+  | 'AliExpress' | 'Alibaba' | 'Made-in-China' | 'Banggood' | '1688' | 'DHgate' | 'Temu'
   | 'LightInTheBox' | 'Global Sources' | 'CJ Dropshipping' | 'Spocket' | 'Zendrop'
-  | 'DSers' | 'China Direct Factories'
+  | 'DSers' | 'China Direct Factories' | 'Deezer' | 'AutoDS'
 
 export type TrendProduct = {
   id: string
@@ -75,7 +75,7 @@ export const CATEGORY_TERMS: Record<CollectionId, string> = {
 }
 
 export const MARKETS: MarketId[] = ['USA', 'UK', 'Canada', 'Australia', 'Europe']
-export const SUPPLIERS: SupplierId[] = ['AliExpress', 'Alibaba', '1688', 'CJ Dropshipping', 'DSers', 'China Direct Factories']
+export const SUPPLIERS: SupplierId[] = ['AliExpress', 'Alibaba', '1688', 'CJ Dropshipping', 'Made-in-China', 'DHgate', 'Banggood', 'LightInTheBox', 'Temu', 'Global Sources', 'Spocket', 'Zendrop', 'DSers', 'China Direct Factories']
 
 const supplierHosts: { host: RegExp; supplier: SupplierId }[] = [
   { host: /aliexpress/i, supplier: 'AliExpress' },
@@ -91,6 +91,8 @@ const supplierHosts: { host: RegExp; supplier: SupplierId }[] = [
   { host: /spocket/i, supplier: 'Spocket' },
   { host: /zendrop/i, supplier: 'Zendrop' },
   { host: /dsers/i, supplier: 'DSers' },
+  { host: /deezer/i, supplier: 'Deezer' },
+  { host: /autods/i, supplier: 'AutoDS' },
 ]
 
 /** Detects a supplier from a pasted product URL so search can target that feed. */
@@ -116,7 +118,8 @@ const URL_FEEDS: { host: RegExp; label: string; supplier: SupplierId | null }[] 
   { host: /spocket\./i, label: 'Spocket', supplier: 'Spocket' },
   { host: /zendrop\./i, label: 'Zendrop', supplier: 'Zendrop' },
   { host: /dsers\./i, label: 'DSers', supplier: 'DSers' },
-  { host: /amazon\.|amzn\./i, label: 'Amazon', supplier: null },
+  { host: /deezer\./i, label: 'Deezer', supplier: 'Deezer' },
+  { host: /autods\./i, label: 'AutoDS', supplier: 'AutoDS' },
 ]
 
 const titleCase = (value: string) => value.replace(/\b[a-z]/g, letter => letter.toUpperCase())
@@ -132,7 +135,7 @@ export type UrlSearchMeta = { label: string; host: string; supplier: SupplierId 
 export function isProductUrl(query: string): boolean {
   const raw = query.trim()
   if (!raw) return false
-  return /^(https?:\/\/)?(www\.)?(m\.)?(aliexpress|alibaba|1688|cjdropshipping|cjdrop|dsers|amazon|amzn|made-in-china|banggood|dhgate|temu|lightinthebox|globalsources|spocket|zendrop)\.[a-z0-9.]+/i.test(raw)
+  return /^(https?:\/\/)?(www\.)?(m\.)?(aliexpress|alibaba|1688|cjdropshipping|cjdrop|dsers|deezer|autods|made-in-china|banggood|dhgate|temu|lightinthebox|globalsources|spocket|zendrop)\.[a-z0-9.]+/i.test(raw)
 }
 
 /** Pulls the supplier feed, host and a readable product title out of a pasted URL. */

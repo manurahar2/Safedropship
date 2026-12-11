@@ -32,7 +32,7 @@ const CACHE_KEY = `${KEYS.settings}.liveSearch`
 const TTL_SEARCH = 15 * 60 * 1000
 const TTL_TRENDING = 60 * 60 * 1000
 /* Bumped whenever the parsers change, so an old snapshot is never replayed. */
-const CACHE_VERSION = 17
+const CACHE_VERSION = 18
 const PLACEHOLDER = '/products/packaging-open.jpg'
 /** AliExpress pages the browser fallback reads; the reader's per-minute cap makes
  *  more than a few pointless. The proxy reads its own pages. */
@@ -52,7 +52,7 @@ const HYDRATE_LIMIT = 3
  * server proxy only, because its site sends no CORS header.
  */
 export const LIVE_SUPPLIERS = [
-  'Amazon', 'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
+  'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
   'DHgate', 'CJ Dropshipping', 'Temu', 'Global Sources', 'Spocket', 'Zendrop',
 ] as const
 
@@ -192,7 +192,7 @@ const hash = (value: string) => {
 }
 
 const SUPPLIER_CODE: Partial<Record<SupplierId, string>> = {
-  Amazon: 'amz', AliExpress: 'ae', Alibaba: 'alb', '1688': '1688', 'Made-in-China': 'mic', Banggood: 'bg',
+  AliExpress: 'ae', Alibaba: 'alb', '1688': '1688', 'Made-in-China': 'mic', Banggood: 'bg',
   LightInTheBox: 'litb', DHgate: 'dhg', 'CJ Dropshipping': 'cj', Temu: 'temu',
   'Global Sources': 'gs', Spocket: 'spk', Zendrop: 'zdr',
 }
@@ -656,7 +656,7 @@ export async function searchLive(term: string, options: SearchOptions = {}): Pro
     for (const id of wanted) {
       /* Amazon and Made-in-China answer only a server read (CORS), so the
          browser fallback leaves them to the proxy instead of reading a wrong page. */
-      if (INDEX_ROUTES[id] || id === 'Made-in-China' || id === 'Amazon') continue
+      if (INDEX_ROUTES[id] || id === 'Made-in-China') continue
       pageTasks.push(async () => {
         try {
           /* The page the typing prefetch read — or is still reading — is taken

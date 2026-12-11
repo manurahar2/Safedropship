@@ -115,12 +115,6 @@ function madeInChinaUrl(term: string): string {
 const TRENDING_TERMS = ['wireless earbuds', 'phone accessories', 'kitchen gadgets']
 
 /**
- * Amazon's keyword page, read as plain HTML. The USD preference cookie keeps a
- * deployment outside the US from being served prices in another currency.
- */
-const amazonUrl = (term: string) => `https://www.amazon.com/s?k=${plus(term)}`
-
-/**
  * The jobs for one request. Cheap, broad reads come first so a search that runs
  * long still answers for every supplier it can; the deepest page walks come last.
  */
@@ -136,9 +130,7 @@ function planFor(options: LiveSearchOptions): Job[] {
     if (!jobs.some(existing => existing.kind === 'page' && existing.url === job.url)) jobs.push(job)
   }
 
-  /* One page of the sources that publish full keyword results. Amazon answers a
-     plain server read, so it anchors the grid while the readers are still working. */
-  if (wants('Amazon')) pushPage({ kind: 'page', supplier: 'Amazon', url: amazonUrl(term) })
+  /* One page of the sources that publish full keyword results. */
   if (wants('AliExpress')) pushPage({ kind: 'page', supplier: 'AliExpress', url: aliExpressUrl(term, 1) })
   if (wants('Alibaba')) pushPage({ kind: 'page', supplier: 'Alibaba', url: `https://www.alibaba.com/trade/search?SearchText=${plus(term)}` })
   if (wants('Banggood')) pushPage({ kind: 'page', supplier: 'Banggood', url: banggoodUrl(term) })
@@ -173,7 +165,6 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
-        ...(/(^|\.)amazon\./.test(new URL(url).hostname) ? { Cookie: 'i18n-prefs=USD' } : {}),
       },
       redirect: 'follow',
       ...(signal ? { signal } : {}),
@@ -182,13 +173,8 @@ async function readPage(url: string, direct: boolean | undefined, timeout: numbe
     return await response.text()
   }
   const key = readerKey()
-  /* Amazon's page is parsed from HTML, so the reader is asked for the raw page
-     and for the USD cookie; without both the prices would arrive as markdown or
-     in the reader's local currency. */
-  const amazon = /(^|\.)amazon\./.test(new URL(url).hostname)
   const base: Record<string, string> = {
     Accept: 'text/plain',
-    ...(amazon ? { 'X-Return-Format': 'html', 'X-Set-Cookie': 'i18n-prefs=USD' } : {}),
   }
   /* A key with no credit left answers 402 for every read. The free allowance
      still reads the page, so the key is dropped for the rest of the run rather
@@ -482,7 +468,6 @@ async function runPageJob(job: PageJob, deadline: number): Promise<Outcome> {
         if (busy) continue
         /* Amazon answers a datacentre read with a bot page for some keywords and
            the real list for the next one, so its first empty page earns a retry. */
-        if (job.supplier === 'Amazon' && gap === 0) continue
         return { supplier: job.supplier, rows: [], error: lastError }
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'the supplier did not answer'

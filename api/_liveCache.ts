@@ -42,7 +42,7 @@ export type CachedSearch = {
 
 const COLLECTION = 'live_search_cache'
 /** Bumped when the parsers change, so a stale snapshot is never served. */
-const CACHE_VERSION = 4
+const CACHE_VERSION = 5
 /** A Firestore document stays well under 1 MB at this many rows. */
 const MAX_ITEMS = 300
 const MEMORY_LIMIT = 50
@@ -117,7 +117,7 @@ export function prewarmed(input: {
   )
   if (!entry) return null
   stats.prewarmHits += 1
-  return entry.data
+  return { ...entry.data, items: entry.data.items.filter(row => (row.supplier as string) !== 'Amazon') }
 }
 
 /** One entry per supplier filter and keyword, e.g. `all:phone case`. */

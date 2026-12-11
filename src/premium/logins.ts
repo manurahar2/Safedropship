@@ -53,6 +53,8 @@ const SUPPLIER_LOGIN_URLS: Record<string, string> = {
   '1688': 'https://login.1688.com',
   'CJ Dropshipping': 'https://cjdropshipping.com/login.html',
   DSers: 'https://www.dsers.com/',
+  AutoDS: 'https://app.autods.com/',
+  Deezer: 'https://www.dsers.com/',
   'China Direct Factories': 'https://login.1688.com',
 }
 
@@ -67,6 +69,8 @@ const SUPPLIER_SEARCH_URLS: Record<string, (query: string) => string> = {
   '1688': query => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`,
   'CJ Dropshipping': query => `https://cjdropshipping.com/search/${encodeURIComponent(query)}.html`,
   DSers: query => `https://www.dsers.com/search?keyword=${encodeURIComponent(query)}`,
+  AutoDS: query => `https://app.autods.com/products?search=${encodeURIComponent(query)}`,
+  Deezer: query => `https://www.dsers.com/search?keyword=${encodeURIComponent(query)}`,
   'China Direct Factories': query => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(query)}`,
 }
 
@@ -76,6 +80,8 @@ const SUPPLIER_HOME_URLS: Record<string, string> = {
   '1688': 'https://www.1688.com',
   'CJ Dropshipping': 'https://cjdropshipping.com',
   DSers: 'https://www.dsers.com',
+  AutoDS: 'https://app.autods.com',
+  Deezer: 'https://www.dsers.com',
   'China Direct Factories': 'https://www.1688.com',
 }
 

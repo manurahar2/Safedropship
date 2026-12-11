@@ -12,7 +12,6 @@
  */
 
 export type LiveSupplierName =
-  | 'Amazon'
   | 'AliExpress'
   | 'Alibaba'
   | 'Made-in-China'
@@ -27,7 +26,7 @@ export type LiveSupplierName =
   | 'Zendrop'
 
 export const LIVE_SUPPLIER_NAMES: LiveSupplierName[] = [
-  'Amazon', 'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
+  'AliExpress', 'Alibaba', '1688', 'Made-in-China', 'Banggood', 'LightInTheBox',
   'DHgate', 'CJ Dropshipping', 'Temu', 'Global Sources', 'Spocket', 'Zendrop',
 ]
 
@@ -79,55 +78,6 @@ export function soldCount(sold?: string): number {
   if (!Number.isFinite(base)) return 0
   const factor = /k/i.test(match[2] ?? '') ? 1000 : /m/i.test(match[2] ?? '') ? 1_000_000 : 1
   return base * factor
-}
-
-/* ----------------------------------------------------------------- Amazon */
-
-/**
- * Amazon's keyword page is server-rendered, so the deployment reads its own HTML
- * with a USD preference cookie and every field is copied from that page: the ASIN
- * gives the product address, the `h2` gives the title, `s-image` the photo, and
- * `a-offscreen` the price. A price in another currency is left at zero rather than
- * being shown as dollars.
- */
-export function parseAmazon(html: string): LiveRow[] {
-  if (isBlocked(html.slice(0, 4000))) return []
-
-  const rows: LiveRow[] = []
-  const seen = new Set<string>()
-  const blocks = html.split('data-component-type="s-search-result"').slice(1)
-  for (const block of blocks) {
-    const asin = /data-asin="([A-Z0-9]{10})"/.exec(block)?.[1]
-    if (!asin || seen.has(asin)) continue
-
-    const heading = /<h2[^>]*?(?:aria-label="([^"]{5,400})"|>\s*<span[^>]*>([^<]{5,400})<\/span>)/.exec(block)
-    const title = decode(heading?.[1] ?? heading?.[2] ?? '')
-    if (title.length < 6) continue
-
-    const image = /<img[^>]*class="s-image"[^>]*src="([^"]+)"/.exec(block)?.[1]
-      ?? /<img[^>]*src="([^"]+)"[^>]*class="s-image"/.exec(block)?.[1]
-      ?? ''
-    const priceText = /<span class="a-offscreen">\s*\$\s*([\d][\d,]*(?:\.\d{1,2})?)\s*<\/span>/.exec(block)?.[1]
-    const price = money(priceText)
-    const rating = Number(/\b([0-5]\.\d)\s+out of 5 stars/i.exec(block)?.[1])
-    const reviews = /aria-label="([\d,]{2,})\s+ratings?"/i.exec(block)?.[1]
-      ?? /class="a-size-base s-underline-text">\s*([\d,]{2,})\s*</i.exec(block)?.[1]
-
-    seen.add(asin)
-    rows.push({
-      id: asin,
-      title: title.slice(0, 240),
-      image: image.replace(/^http:\/\//, 'https://'),
-      price,
-      rating: Number.isFinite(rating) && rating > 0 && rating <= 5 ? rating : undefined,
-      /* Amazon publishes ratings, not sales, so the count is labelled as such and
-         is never shown as units sold. */
-      sold: reviews ? `${reviews} ratings` : undefined,
-      url: `https://www.amazon.com/dp/${asin}`,
-      supplier: 'Amazon',
-    })
-  }
-  return rows
 }
 
 /* --------------------------------------------------------------- Alibaba */
@@ -741,7 +691,6 @@ export function supplierForUrl(url: string): LiveSupplierName | null {
   const host = (() => {
     try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
   })()
-  if (/(^|\.)amazon\.|(^|\.)amzn\./.test(host)) return 'Amazon'
   if (/aliexpress\./.test(host)) return 'AliExpress'
   if (/alibaba\./.test(host)) return 'Alibaba'
   if (/(^|\.)1688\./.test(host)) return '1688'
@@ -759,7 +708,6 @@ export function supplierForUrl(url: string): LiveSupplierName | null {
 
 /** Parses one page for the supplier it belongs to. */
 export function parseSupplierPage(supplier: LiveSupplierName, text: string): LiveRow[] {
-  if (supplier === 'Amazon') return parseAmazon(text)
   if (supplier === 'Alibaba') return parseAlibaba(text)
   if (supplier === 'Made-in-China') return parseMadeInChina(text)
   if (supplier === 'Banggood') return parseBanggood(text)
