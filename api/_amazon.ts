@@ -154,6 +154,11 @@ export type AmazonPushInput = {
   compatibleDevices?: string
   compatiblePhoneModels?: string
   warrantyDescription?: string
+  /**
+   * Attributes worked out by the autofill step (Product Type Definitions API +
+   * OpenRouter). They are merged last, so a value the seller typed still wins.
+   */
+  extraAttributes?: Record<string, unknown[]>
 }
 
 export type AmazonMessage = {
@@ -218,6 +223,11 @@ export function buildFeedMessages(
     if (item.compatiblePhoneModels) attributes.compatible_phone_models = text(item.compatiblePhoneModels)
     if (item.warrantyDescription) attributes.warranty_description = text(item.warrantyDescription)
     attributes.supplier_declared_has_product_identifier_exemption = [{ value: true, marketplace_id: meta.id }]
+    /* Autofilled attributes fill only the gaps: a value that already exists is
+       kept, because the seller's own data is more reliable than a guess. */
+    for (const [name, value] of Object.entries(item.extraAttributes ?? {})) {
+      if (!(name in attributes) && Array.isArray(value) && value.length > 0) attributes[name] = value
+    }
     const message: AmazonMessage = {
       messageId: index + 1,
       sku: item.sku.slice(0, 40),

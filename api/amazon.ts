@@ -22,6 +22,8 @@ import {
   feedStatus, lwaClientId, lwaClientSecret, lwaExchange, MARKETPLACES, marketplaceOf,
   refreshTokenEnv, sellerIdEnv, submitListingsFeed, type AmazonPushInput,
 } from './_amazon.js'
+import { autofillProduct, type SupplierProduct } from './_amazonAutofill.js'
+import { openRouterReady } from './_openrouter.js'
 
 /**
  * POST /api/amazon/connect
@@ -168,6 +170,137 @@ function cleanItems(input: unknown): AmazonPushInput[] {
   return clean
 }
 
+/** The supplier product the browser sends for autofill, cleaned to what is used. */
+function cleanProduct(input: unknown): SupplierProduct | null {
+  if (!input || typeof input !== 'object') return null
+  const raw = input as Record<string, unknown>
+  const text = (value: unknown, max = 2000) => (typeof value === 'string' ? value.trim().slice(0, max) : undefined)
+  const title = text(raw.title, 500)
+  if (!title) return null
+  const specs: Record<string, string> = {}
+  if (raw.specs && typeof raw.specs === 'object') {
+    for (const [key, value] of Object.entries(raw.specs as Record<string, unknown>).slice(0, 20)) {
+      if (typeof value !== 'string' || !value.trim()) continue
+      specs[String(key).slice(0, 60)] = value.trim().slice(0, 200)
+    }
+  }
+  const price = Number(raw.price)
+  return {
+    title,
+    description: text(raw.description),
+    price: Number.isFinite(price) && price > 0 ? price : undefined,
+    category: text(raw.category, 120),
+    brand: text(raw.brand, 100),
+    material: text(raw.material, 120),
+    color: text(raw.color, 80),
+    supplier: text(raw.supplier, 120),
+    countryOfOrigin: text(raw.countryOfOrigin, 2),
+    specs,
+  }
+}
+
+/**
+ * Fills the Amazon fields of one item from its supplier data.
+ *
+ * The product type the item already has is kept, so a seller who chose one is
+ * never overridden; only its required attributes are filled.
+ */
+async function fillItem(
+  item: AmazonPushInput,
+  accessToken: string,
+  marketplace: string,
+): Promise<{ item: AmazonPushInput; productType: string; missing: string[]; filled: number; note?: string }> {
+  const filled = await autofillProduct({
+    accessToken,
+    marketplace,
+    productType: item.productType,
+    product: {
+      title: item.title,
+      description: item.description,
+      price: item.price,
+      brand: item.brand,
+      material: item.material,
+      color: item.color,
+    },
+  })
+  if (!filled.ok) return { item, productType: item.productType ?? 'PRODUCT', missing: [], filled: 0, note: filled.error }
+  return {
+    item: {
+      ...item,
+      productType: item.productType || filled.result.productType,
+      extraAttributes: { ...filled.result.attributes, ...item.extraAttributes },
+    },
+    productType: item.productType || filled.result.productType,
+    missing: filled.result.missing,
+    filled: filled.result.fields.length,
+    note: filled.result.note,
+  }
+}
+
+/**
+ * POST /api/amazon/autofill
+ *
+ * POST { marketplace, product: { title, description, price, brand, supplier, specs } }
+ *
+ * Answers the Amazon product type Amazon says fits the product, every required
+ * attribute of that type, and the values filled from the supplier data and from
+ * OpenRouter. Nothing is pushed: the caller can read the fields first.
+ */
+async function autofill(req: ApiRequest, res: ApiResponse) {
+  if (req.method !== 'POST') {
+    send(res, 405, { ok: false, error: 'Use POST.' })
+    return
+  }
+  const user = await requireUser(req, res)
+  if (!user) return
+
+  const body = readBody<{ marketplace?: string; product?: unknown; productType?: string }>(req) ?? {}
+  const marketplace = marketplaceOf(body.marketplace)
+  const product = cleanProduct(body.product)
+  if (!product) {
+    send(res, 400, { ok: false, code: 'invalid_product', error: 'Send a product with at least a title.' })
+    return
+  }
+  if (!lwaClientId() || !lwaClientSecret()) {
+    send(res, 503, { ok: false, code: 'not_configured', error: 'Amazon is not configured on this deployment.' })
+    return
+  }
+
+  const { refreshToken } = await connectionFor(user.uid, marketplace)
+  if (!refreshToken) {
+    send(res, 409, { ok: false, code: 'not_connected', error: 'Press Connect Amazon first.' })
+    return
+  }
+  const exchanged = await lwaExchange(refreshToken)
+  if (!('token' in exchanged)) {
+    send(res, 502, { ok: false, code: 'token-failed', error: `Amazon refused the store token (${exchanged.error}).` })
+    return
+  }
+
+  const result = await autofillProduct({
+    accessToken: exchanged.token,
+    marketplace,
+    product,
+    productType: typeof body.productType === 'string' ? body.productType : undefined,
+  })
+  if (!result.ok) {
+    send(res, 502, { ok: false, code: 'autofill_failed', error: result.error })
+    return
+  }
+  send(res, 200, {
+    ok: true,
+    ai: result.result.ai,
+    aiConfigured: openRouterReady(),
+    model: result.result.model,
+    productType: result.result.productType,
+    candidates: result.result.candidates,
+    fields: result.result.fields,
+    attributes: result.result.attributes,
+    missing: result.result.missing,
+    note: result.result.note,
+  })
+}
+
 /**
  * POST /api/amazon/push
  *
@@ -189,9 +322,9 @@ async function push(req: ApiRequest, res: ApiResponse) {
   const user = await requireUser(req, res)
   if (!user) return
 
-  const body = readBody<{ marketplace?: string; items?: unknown }>(req) ?? {}
+  const body = readBody<{ marketplace?: string; items?: unknown; autoFill?: boolean }>(req) ?? {}
   const marketplace = marketplaceOf(body.marketplace)
-  const items = cleanItems(body.items)
+  let items = cleanItems(body.items)
   if (items.length === 0) {
     send(res, 400, {
       ok: false,
@@ -243,6 +376,25 @@ async function push(req: ApiRequest, res: ApiResponse) {
   }
   const accessToken = exchanged.token
 
+  /* autofill: true fills the Amazon fields of each item before the feed is built,
+     one item at a time so the product type definitions stay inside the rate limit. */
+  const filled: { sku: string; productType: string; missing: string[]; fields: number; note?: string }[] = []
+  let issuesNote: string | undefined
+  if (body.autoFill === true) {
+    const done: AmazonPushInput[] = []
+    for (const [index, item] of items.entries()) {
+      if (index >= 10) {
+        done.push(item)
+        continue
+      }
+      const result = await fillItem(item, accessToken, marketplace)
+      done.push(result.item)
+      filled.push({ sku: item.sku, productType: result.productType, missing: result.missing, fields: result.filled, note: result.note })
+      if (result.note) issuesNote = result.note
+    }
+    items = done
+  }
+
   const submitted = await submitListingsFeed({ accessToken, marketplace, sellerId, items })
   if (!submitted.ok) {
     send(res, 502, { ok: false, code: 'feed-failed', error: submitted.error })
@@ -280,6 +432,8 @@ async function push(req: ApiRequest, res: ApiResponse) {
     processingStatus: status.processingStatus,
     issues: status.issues,
     skus: items.map(item => item.sku),
+    ...(filled.length ? { autofill: filled } : {}),
+    ...(issuesNote ? { autofillNote: issuesNote } : {}),
   })
 }
 
@@ -336,6 +490,7 @@ const ROUTES: Record<string, (req: ApiRequest, res: ApiResponse) => Promise<void
   connect,
   push,
   feed,
+  autofill,
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
