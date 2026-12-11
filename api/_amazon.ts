@@ -150,7 +150,7 @@ export type AmazonMessage = {
   sku: string
   operationType: 'UPDATE'
   productType: string
-  requirements: 'LISTING_OFFER_ONLY'
+  requirements: 'LISTING'
   attributes: Record<string, unknown[]>
 }
 
@@ -186,24 +186,16 @@ export function buildFeedMessages(
         },
       ],
     }
-    if (item.asin) {
-      attributes.merchant_suggested_asin = [{ value: item.asin.trim().toUpperCase(), marketplace_id: meta.id }]
-    }
     if (item.brand) {
       attributes.brand = [{ value: item.brand.trim().slice(0, 50), language_tag: meta.locale, marketplace_id: meta.id }]
     }
-    const barcode = (item.externalProductId ?? '').replace(/\D/g, '')
-    if (barcode) {
-      attributes.externally_assigned_product_identifier = [
-        { value: barcode, type: barcode.length === 12 ? 'upc' : 'ean', marketplace_id: meta.id },
-      ]
-    }
+    attributes.supplier_declared_has_product_identifier_exemption = [{ value: true, marketplace_id: meta.id }]
     const message: AmazonMessage = {
       messageId: index + 1,
       sku: item.sku.slice(0, 40),
       operationType: 'UPDATE',
       productType: (item.productType || 'PRODUCT').toUpperCase(),
-      requirements: 'LISTING_OFFER_ONLY',
+      requirements: 'LISTING',
       attributes,
     }
     return message
