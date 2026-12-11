@@ -43,7 +43,6 @@ export type AuthUser = {
 
 export type AuthSession = {
   user: AuthUser
-  expires_at: number
 }
 
 const SESSION_KEY = 'safedropship.auth.session'
@@ -145,7 +144,6 @@ function toSession(user: User, profile: UserProfile | null): AuthSession {
       },
       app_metadata: { role: profile?.role ?? 'seller' },
     },
-    expires_at: Date.now() + 60 * 60 * 1000,
   }
 }
 
