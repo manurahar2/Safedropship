@@ -19,7 +19,7 @@ import { readBody, routeParam, send, type ApiRequest, type ApiResponse } from '.
 import { requireUser } from './_auth.js'
 import { firestoreAdminConfigured, getDocument, writeUserDocument } from './_firestore.js'
 import {
-  feedStatus, lwaAccessToken, lwaClientId, lwaClientSecret, lwaExchange, MARKETPLACES, marketplaceOf,
+  feedStatus, lwaClientId, lwaClientSecret, lwaExchange, MARKETPLACES, marketplaceOf,
   refreshTokenEnv, sellerIdEnv, submitListingsFeed, type AmazonPushInput,
 } from './_amazon.js'
 
@@ -219,15 +219,16 @@ async function push(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const accessToken = await lwaAccessToken(refreshToken)
-  if (!accessToken) {
+  const exchanged = await lwaExchange(refreshToken)
+  if (!('token' in exchanged)) {
     send(res, 502, {
       ok: false,
       code: 'token-failed',
-      error: 'Amazon refused the store token. Check the deployment credentials, then push again.',
+      error: `Amazon refused the store token (${exchanged.error}). Check the deployment credentials, then push again.`,
     })
     return
   }
+  const accessToken = exchanged.token
 
   const submitted = await submitListingsFeed({ accessToken, marketplace, sellerId, items })
   if (!submitted.ok) {
@@ -303,11 +304,12 @@ async function feed(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const accessToken = await lwaAccessToken(refreshToken)
-  if (!accessToken) {
-    send(res, 502, { ok: false, code: 'token-failed', error: 'Amazon refused the store token.' })
+  const exchanged = await lwaExchange(refreshToken)
+  if (!('token' in exchanged)) {
+    send(res, 502, { ok: false, code: 'token-failed', error: `Amazon refused the store token (${exchanged.error}).` })
     return
   }
+  const accessToken = exchanged.token
 
   const status = await feedStatus({ accessToken, marketplace, feedId })
   if (!status.ok) {

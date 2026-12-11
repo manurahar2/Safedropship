@@ -80,38 +80,19 @@ const cleanSecret = (value?: string) =>
     .replace(/^Bearer\s+/i, '')
     .trim()
 
-/* The AMAZON_SPAPI_* names are the documented ones; the older names keep working
-   so an existing deployment does not have to be reconfigured. */
-export const appId = () =>
-  cleanSecret(process.env.AMAZON_SPAPI_APP_ID)
-  || cleanSecret(process.env.AMAZON_APP_ID)
-  || cleanSecret(process.env.AMAZON_SPAPI_CLIENT_ID)
-  || cleanSecret(process.env.AMAZON_CLIENT_ID)
+export const lwaClientId = () => cleanSecret(process.env.AMAZON_SPAPI_CLIENT_ID)
 
-export const lwaClientId = () =>
-  cleanSecret(process.env.AMAZON_SPAPI_CLIENT_ID)
-  || cleanSecret(process.env.AMAZON_LWA_CLIENT_ID)
-  || cleanSecret(process.env.AMAZON_CLIENT_ID)
-
-export const lwaClientSecret = () =>
-  cleanSecret(process.env.AMAZON_SPAPI_CLIENT_SECRET)
-  || cleanSecret(process.env.AMAZON_LWA_CLIENT_SECRET)
-  || cleanSecret(process.env.AMAZON_CLIENT_SECRET)
+export const lwaClientSecret = () => cleanSecret(process.env.AMAZON_SPAPI_CLIENT_SECRET)
 
 /**
  * This deployment's own refresh token. A Private Developer app is authorized once
  * in Seller Central and the token is kept in the Vercel environment, so no seller
  * ever goes through an OAuth consent redirect.
  */
-export const refreshTokenEnv = () =>
-  cleanSecret(process.env.AMAZON_SPAPI_REFRESH_TOKEN)
-  || cleanSecret(process.env.AMAZON_REFRESH_TOKEN)
+export const refreshTokenEnv = () => cleanSecret(process.env.AMAZON_SPAPI_REFRESH_TOKEN)
 
 /** The merchant token Amazon expects as `sellerId` in a listings feed header. */
-export const sellerIdEnv = () =>
-  cleanSecret(process.env.AMAZON_SPAPI_SELLER_ID)
-  || cleanSecret(process.env.AMAZON_SELLER_ID)
-  || cleanSecret(process.env.AMAZON_SPAPI_SELLING_PARTNER_ID)
+export const sellerIdEnv = () => cleanSecret(process.env.AMAZON_SPAPI_SELLER_ID)
 
 /**
  * Exchanges a refresh token for a one-hour LWA access token.
@@ -148,12 +129,6 @@ export async function lwaExchange(refreshToken: string): Promise<{ token: string
   } catch {
     return { error: 'unreachable' }
   }
-}
-
-/** Exchanges the seller's stored refresh token for a one-hour LWA access token. */
-export async function lwaAccessToken(refreshToken: string): Promise<string | null> {
-  const result = await lwaExchange(refreshToken)
-  return 'token' in result ? result.token : null
 }
 
 export type AmazonPushInput = {
@@ -470,9 +445,7 @@ export function parseProcessingReport(text: string): FeedIssue[] {
         severity: issue.severity ?? 'ERROR',
       })),
     )
-    const all = [...fromTop, ...fromMessages]
-    if (all.length > 0) return all
-    return []
+    return [...fromTop, ...fromMessages]
   } catch {
     return trimmed
       .split('\n')
