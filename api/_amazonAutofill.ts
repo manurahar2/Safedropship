@@ -166,7 +166,7 @@ export async function searchProductTypes(input: {
       + `&searchLocale=${meta.locale}`
     const response = await fetchWithTimeout(url, { method: 'GET', headers: authHeaders(input.accessToken) }, 15000)
     const payload = (await response.json().catch(() => null)) as
-      | { productTypes?: { productType?: string; displayName?: string }[]; errors?: { message?: string }[] }
+      | { productTypes?: { name?: string; productType?: string; displayName?: string }[]; errors?: { message?: string }[] }
       | null
     if (!response.ok || !payload?.productTypes) {
       return {
@@ -174,11 +174,16 @@ export async function searchProductTypes(input: {
         error: payload?.errors?.[0]?.message || `Amazon did not list product types (${response.status}).`,
       }
     }
+    /* Amazon names the type `name` here; older answers used `productType`. */
     const candidates = payload.productTypes
-      .filter(entry => typeof entry.productType === 'string' && entry.productType)
       .map(entry => ({
-        productType: String(entry.productType).toUpperCase().slice(0, 60),
-        displayName: String(entry.displayName ?? entry.productType).slice(0, 80),
+        name: String(entry.name ?? entry.productType ?? '').trim(),
+        displayName: String(entry.displayName ?? entry.name ?? entry.productType ?? '').trim(),
+      }))
+      .filter(entry => entry.name)
+      .map(entry => ({
+        productType: entry.name.toUpperCase().slice(0, 60),
+        displayName: entry.displayName.slice(0, 80),
       }))
     return { ok: true, candidates: candidates.slice(0, 12) }
   } catch (error) {
@@ -208,11 +213,38 @@ export async function probeDefinitions(input: {
   }
   try {
     const response = await fetchWithTimeout(url, { method: 'GET', headers: authHeaders(input.accessToken) }, 20000)
-    const body = (await response.text()).slice(0, 1500)
-    return { status: response.status, url: url.slice(0, 300), body }
+    const text = await response.text()
+    if (!input.productType) return { status: response.status, url: url.slice(0, 300), body: text.slice(0, 1500) }
+    /* A definition answers with a link to the schema document; this reads both. */
+    const parsed = JSON.parse(text) as { schema?: { link?: unknown }; metaSchema?: { link?: unknown } }
+    const link = schemaLink(parsed.schema)
+    if (!link) return { status: response.status, url: url.slice(0, 300), body: text.slice(0, 1200) }
+    const doc = await fetchWithTimeout(link, { method: 'GET' }, 20000)
+    const docText = await doc.text()
+    const schema = JSON.parse(docText) as JsonSchema
+    return {
+      status: doc.status,
+      url: 'schema document',
+      body: JSON.stringify({
+        keys: Object.keys(schema),
+        required: schema.required,
+        propertyCount: Object.keys(schema.properties ?? {}).length,
+        sample: Object.entries(schema.properties ?? {}).slice(0, 4),
+      }).slice(0, 2500),
+    }
   } catch (error) {
     return { status: 0, url: url.slice(0, 300), body: error instanceof Error ? error.message : 'no answer' }
   }
+}
+
+/** The schema link of a definition answer, which Amazon returns instead of inline JSON. */
+function schemaLink(node: unknown): string | undefined {
+  if (!node) return undefined
+  if (typeof node === 'string') return node.startsWith('http') ? node : undefined
+  const link = (node as { link?: unknown }).link
+  if (typeof link === 'string') return link.startsWith('http') ? link : undefined
+  const resource = (link as { resource?: unknown } | undefined)?.resource
+  return typeof resource === 'string' && resource.startsWith('http') ? resource : undefined
 }
 
 export type ProductTypeSchema =
