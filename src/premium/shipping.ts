@@ -33,7 +33,9 @@ const SHIP_LANES: Record<WarehouseCountry, readonly string[]> = {
 }
 
 export const SHIP_FROM = Object.keys(SHIP_LANES) as WarehouseCountry[]
-export const SHIP_TO = [...new Set(Object.values(SHIP_LANES).flat())].sort()
+/** "Worldwide" means every destination, so any warehouse that has a lane counts. */
+export const WORLDWIDE = 'Worldwide'
+export const SHIP_TO = [WORLDWIDE, ...[...new Set(Object.values(SHIP_LANES).flat())].sort()]
 
 /** Deterministic warehouse groups, one per product index. */
 const WAREHOUSE_SETS: WarehouseCountry[][] = [
@@ -70,7 +72,7 @@ export function bestLane(
   let best: Lane | null = null
   for (const warehouse of product.warehouses ?? warehousesFor(product)) {
     if (from !== 'Any' && warehouse !== from) continue
-    if (!SHIP_LANES[warehouse].includes(to)) continue
+    if (to !== WORLDWIDE && !SHIP_LANES[warehouse].includes(to)) continue
     const days = laneDays(warehouse, to)
     if (!best || days < best.days) best = { from: warehouse, days }
   }

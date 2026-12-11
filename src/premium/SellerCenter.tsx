@@ -551,7 +551,7 @@ export default function SellerCenter() {
                   <div className="mt-3 flex flex-wrap items-end gap-2">
                     <Field label="Country">
                       <select value={value('shipCountry', 'Global')} onChange={event => set('shipCountry', event.target.value)} className={`${field} !w-36`}>
-                        {['Global', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'India'].map(option => <option key={option}>{option}</option>)}
+                        {['Global', 'Worldwide', 'United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'India'].map(option => <option key={option}>{option}</option>)}
                       </select>
                     </Field>
                     <Field label="Shipping Method">
