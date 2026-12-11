@@ -143,6 +143,17 @@ export type AmazonPushInput = {
   brand?: string
   /** A UPC (12 digits) or EAN (13 digits) barcode for a product without an ASIN. */
   externalProductId?: string
+  bulletPoints?: string[]
+  countryOfOrigin?: string
+  manufacturer?: string
+  material?: string
+  color?: string
+  listPrice?: number
+  numberOfItems?: number
+  partNumber?: string
+  compatibleDevices?: string
+  compatiblePhoneModels?: string
+  warrantyDescription?: string
 }
 
 export type AmazonMessage = {
@@ -189,6 +200,23 @@ export function buildFeedMessages(
     if (item.brand) {
       attributes.brand = [{ value: item.brand.trim().slice(0, 50), language_tag: meta.locale, marketplace_id: meta.id }]
     }
+    const text = (value: string) => [{ value, language_tag: meta.locale, marketplace_id: meta.id }]
+    if (item.description) attributes.product_description = text(item.description.slice(0, 2000))
+    if (item.bulletPoints?.length) {
+      attributes.bullet_point = item.bulletPoints.slice(0, 5).map((point) => text(point.slice(0, 500))[0])
+    }
+    if (item.countryOfOrigin) attributes.country_of_origin = [{ value: item.countryOfOrigin.toUpperCase(), marketplace_id: meta.id }]
+    if (item.manufacturer) attributes.manufacturer = text(item.manufacturer)
+    if (item.material) attributes.material = text(item.material)
+    if (item.color) attributes.color = text(item.color)
+    if (item.listPrice) {
+      attributes.list_price = [{ value_with_tax: item.listPrice, currency: meta.currency, marketplace_id: meta.id }]
+    }
+    if (item.numberOfItems) attributes.number_of_items = [{ value: item.numberOfItems, marketplace_id: meta.id }]
+    if (item.partNumber) attributes.part_number = [{ value: item.partNumber, marketplace_id: meta.id }]
+    if (item.compatibleDevices) attributes.compatible_devices = text(item.compatibleDevices)
+    if (item.compatiblePhoneModels) attributes.compatible_phone_models = text(item.compatiblePhoneModels)
+    if (item.warrantyDescription) attributes.warranty_description = text(item.warrantyDescription)
     attributes.supplier_declared_has_product_identifier_exemption = [{ value: true, marketplace_id: meta.id }]
     const message: AmazonMessage = {
       messageId: index + 1,

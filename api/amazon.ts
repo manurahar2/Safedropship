@@ -150,6 +150,19 @@ function cleanItems(input: unknown): AmazonPushInput[] {
       productType: typeof item.productType === 'string' ? item.productType : undefined,
       brand: typeof item.brand === 'string' ? item.brand : undefined,
       externalProductId: typeof item.externalProductId === 'string' ? item.externalProductId : undefined,
+      bulletPoints: Array.isArray(item.bulletPoints)
+        ? item.bulletPoints.filter((p: unknown): p is string => typeof p === 'string' && p.trim() !== '').map((p: string) => p.trim())
+        : undefined,
+      countryOfOrigin: typeof item.countryOfOrigin === 'string' ? item.countryOfOrigin : undefined,
+      manufacturer: typeof item.manufacturer === 'string' ? item.manufacturer : undefined,
+      material: typeof item.material === 'string' ? item.material : undefined,
+      color: typeof item.color === 'string' ? item.color : undefined,
+      listPrice: Number.isFinite(Number(item.listPrice)) && Number(item.listPrice) > 0 ? Number(item.listPrice) : undefined,
+      numberOfItems: Number.isFinite(Number(item.numberOfItems)) && Number(item.numberOfItems) > 0 ? Math.floor(Number(item.numberOfItems)) : undefined,
+      partNumber: typeof item.partNumber === 'string' ? item.partNumber : undefined,
+      compatibleDevices: typeof item.compatibleDevices === 'string' ? item.compatibleDevices : undefined,
+      compatiblePhoneModels: typeof item.compatiblePhoneModels === 'string' ? item.compatiblePhoneModels : undefined,
+      warrantyDescription: typeof item.warrantyDescription === 'string' ? item.warrantyDescription : undefined,
     })
   }
   return clean
