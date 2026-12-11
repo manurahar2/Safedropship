@@ -265,7 +265,7 @@ export async function productTypeSchema(input: {
       + `?marketplaceIds=${meta.id}&requirements=LISTING&locale=${meta.locale}`
     const response = await fetchWithTimeout(url, { method: 'GET', headers: authHeaders(input.accessToken) }, 20000)
     const payload = (await response.json().catch(() => null)) as
-      | { schema?: JsonSchema; errors?: { message?: string }[] }
+      | { schema?: JsonSchema | { link?: unknown }; errors?: { message?: string }[] }
       | null
     if (!response.ok || !payload?.schema) {
       return {
@@ -273,7 +273,21 @@ export async function productTypeSchema(input: {
         error: payload?.errors?.[0]?.message || `Amazon did not return the ${productType} definition (${response.status}).`,
       }
     }
-    return { ok: true, productType, schema: payload.schema, fields: requiredFieldsOf(payload.schema) }
+    /* The definition answers with a presigned link to the schema document, not
+       with the schema itself, so the document is downloaded here. */
+    const link = schemaLink(payload.schema)
+    let schema: JsonSchema
+    if (link) {
+      const document = await fetchWithTimeout(link, { method: 'GET' }, 20000)
+      const parsed = (await document.json().catch(() => null)) as JsonSchema | null
+      if (!document.ok || !parsed) {
+        return { ok: false, error: `Amazon's ${productType} schema could not be downloaded (${document.status}).` }
+      }
+      schema = parsed
+    } else {
+      schema = payload.schema as JsonSchema
+    }
+    return { ok: true, productType, schema, fields: requiredFieldsOf(schema) }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message.slice(0, 160) : 'The product type definition did not answer.' }
   }
