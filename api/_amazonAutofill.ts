@@ -461,12 +461,16 @@ export async function autofillProduct(input: {
     const words = product.title.replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).filter(Boolean)
     const tries: { keywords?: string; itemName?: string }[] = [
       { keywords: words.slice(0, 2).join(' ') },
+      { keywords: words.slice(1, 3).join(' ') },
       { keywords: words.slice(0, 3).join(' ') },
       { keywords: words.slice(-2).join(' ') },
       { itemName: product.title },
-      { keywords: words.slice(0, 6).join(' ') },
     ].filter(attempt => attempt.keywords || attempt.itemName)
+    /* Two answered tries are merged, because one keyword pair can miss the type
+       that fits: "silicone phone" finds a phone grip, "phone case" the case. */
+    const merged = new Map<string, ProductTypeCandidate>()
     const log: string[] = []
+    let answered = 0
     for (const attempt of tries) {
       const label = attempt.keywords ? `keywords "${attempt.keywords}"` : 'item name'
       const found = await searchProductTypes({
@@ -479,11 +483,14 @@ export async function autofillProduct(input: {
         continue
       }
       log.push(`${label}: ${found.candidates.length} types`)
-      if (found.candidates.length > 0) {
-        candidates = found.candidates
-        break
+      if (found.candidates.length === 0) continue
+      for (const candidate of found.candidates) {
+        if (!merged.has(candidate.productType)) merged.set(candidate.productType, candidate)
       }
+      answered += 1
+      if (answered >= 2 || merged.size >= 8) break
     }
+    candidates = [...merged.values()].slice(0, 8)
     if (candidates.length === 0) {
       return {
         ok: false,
@@ -537,10 +544,15 @@ export async function autofillProduct(input: {
   const byName = new Map(fromRules.map(field => [field.name, field]))
   const wanted = new Map(chosen.fields.map(field => [field.name, field]))
 
+  /* Words that fill a slot without saying anything, so they are never sent. */
+  const PLACEHOLDERS = new Set(['unknown', 'n/a', 'na', 'none', 'null', 'not specified', 'not available', 'tbd', 'other'])
+
   const accept = (name: string, raw: unknown, source: FieldSource) => {
     const field = wanted.get(name)
     if (!field) return
     if (raw === null || raw === undefined) return
+    if (typeof raw === 'string' && PLACEHOLDERS.has(raw.trim().toLowerCase())) return
+    if (Array.isArray(raw) && raw.length > 0 && raw.every(item => typeof item === 'string' && PLACEHOLDERS.has(item.trim().toLowerCase()))) return
     const numeric = field.type === 'number' || field.type === 'integer'
     let value: string | number | string[]
     if (Array.isArray(raw)) {
