@@ -13,6 +13,7 @@
  *   4. getFeed / getFeedDocument → the processing report, per SKU
  */
 
+import { gunzipSync } from 'node:zlib'
 import { fetchWithTimeout } from './_http.js'
 
 export const MARKETPLACES: Record<
@@ -392,7 +393,7 @@ export async function feedStatus(input: {
       12000,
     )
     const reportPayload = (await report.json().catch(() => null)) as
-      | { url?: string; errors?: { message?: string }[] }
+      | { url?: string; compressionAlgorithm?: string; errors?: { message?: string }[] }
       | null
     if (!report.ok || !reportPayload?.url) {
       return {
@@ -407,7 +408,11 @@ export async function feedStatus(input: {
     }
 
     const body = await fetchWithTimeout(reportPayload.url, { method: 'GET' }, 15000)
-    const text = await body.text()
+    const raw = Buffer.from(await body.arrayBuffer())
+    /* Amazon gzips the report and says so in `compressionAlgorithm`. Some reports
+       are plain text, so the gzip magic bytes (1f 8b) decide when unzipping is needed. */
+    const isGzip = reportPayload.compressionAlgorithm === 'GZIP' || (raw[0] === 0x1f && raw[1] === 0x8b)
+    const text = isGzip ? gunzipSync(raw).toString('utf8') : raw.toString('utf8')
     return {
       ok: true,
       feedId: payload.feedId,
