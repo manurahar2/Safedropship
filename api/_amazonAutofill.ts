@@ -151,14 +151,16 @@ export type ProductTypeCandidate = { productType: string; displayName: string }
 export async function searchProductTypes(input: {
   accessToken: string
   marketplace: string
-  keywords: string
+  keywords?: string
+  itemName?: string
 }): Promise<{ ok: true; candidates: ProductTypeCandidate[] } | { ok: false; error: string }> {
   const meta = metaOf(input.marketplace)
-  const keywords = input.keywords.trim().slice(0, 120)
-  if (!keywords) return { ok: false, error: 'No keywords to search product types with.' }
+  const keywords = (input.keywords ?? '').trim().slice(0, 120)
+  const itemName = (input.itemName ?? '').trim().slice(0, 200)
+  if (!keywords && !itemName) return { ok: false, error: 'No keywords to search product types with.' }
   try {
     const url = `${meta.endpoint}/definitions/2020-09-01/productTypes`
-      + `?keywords=${encodeURIComponent(keywords)}`
+      + (keywords ? `?keywords=${encodeURIComponent(keywords)}` : `?itemName=${encodeURIComponent(itemName)}`)
       + `&marketplaceIds=${meta.id}`
       + `&locale=${meta.locale}`
       + `&searchLocale=${meta.locale}`
@@ -378,12 +380,38 @@ export async function autofillProduct(input: {
   if (input.productType) {
     candidates = [{ productType: input.productType.toUpperCase(), displayName: input.productType }]
   } else {
-    const keywords = product.title.replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).slice(0, 6).join(' ')
-    const found = await searchProductTypes({ accessToken: input.accessToken, marketplace: input.marketplace, keywords })
-    if (!found.ok) return { ok: false, error: found.error }
-    candidates = found.candidates
+    /* Amazon's keyword search is narrow: the whole title often finds nothing,
+       so the tries go from the two main words to the full title. The first try
+       that answers wins. */
+    const words = product.title.replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).filter(Boolean)
+    const tries: { keywords?: string; itemName?: string }[] = [
+      { keywords: words.slice(0, 2).join(' ') },
+      { keywords: words.slice(0, 3).join(' ') },
+      { keywords: words.slice(-2).join(' ') },
+      { itemName: product.title },
+      { keywords: words.slice(0, 6).join(' ') },
+    ].filter(attempt => attempt.keywords || attempt.itemName)
+    let lastError = ''
+    for (const attempt of tries) {
+      const found = await searchProductTypes({
+        accessToken: input.accessToken,
+        marketplace: input.marketplace,
+        ...attempt,
+      })
+      if (!found.ok) {
+        lastError = found.error
+        continue
+      }
+      if (found.candidates.length > 0) {
+        candidates = found.candidates
+        break
+      }
+    }
     if (candidates.length === 0) {
-      return { ok: false, error: `Amazon knows no product type for "${keywords}".` }
+      return {
+        ok: false,
+        error: lastError || `Amazon knows no product type for "${product.title.slice(0, 80)}".`,
+      }
     }
   }
 
