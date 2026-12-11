@@ -131,6 +131,24 @@ async function connectionFor(uid: string, marketplace: string) {
   }
 }
 
+/**
+ * Attributes worked out earlier by the Auto-fill button.
+ * Only `key: [value]` pairs are kept, so nothing else can reach the feed body.
+ */
+function cleanAttributes(input: unknown): Record<string, unknown[]> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const out: Record<string, unknown[]> = {}
+  for (const [key, value] of Object.entries(input as Record<string, unknown>).slice(0, 40)) {
+    const name = key.trim()
+    if (!/^[a-z0-9_]{2,60}$/.test(name)) continue
+    const rows = (Array.isArray(value) ? value : [value])
+      .filter(row => row && typeof row === 'object' && !Array.isArray(row))
+      .slice(0, 8)
+    if (rows.length > 0) out[name] = rows
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** A product is only pushed when the fields Amazon requires are real values. */
 function cleanItems(input: unknown): AmazonPushInput[] {
   if (!Array.isArray(input)) return []
@@ -165,6 +183,7 @@ function cleanItems(input: unknown): AmazonPushInput[] {
       compatibleDevices: typeof item.compatibleDevices === 'string' ? item.compatibleDevices : undefined,
       compatiblePhoneModels: typeof item.compatiblePhoneModels === 'string' ? item.compatiblePhoneModels : undefined,
       warrantyDescription: typeof item.warrantyDescription === 'string' ? item.warrantyDescription : undefined,
+      extraAttributes: cleanAttributes(item.extraAttributes),
     })
   }
   return clean
@@ -254,10 +273,13 @@ async function autofill(req: ApiRequest, res: ApiResponse) {
   const user = await requireUser(req, res)
   if (!user) return
 
-  const body = readBody<{ marketplace?: string; product?: unknown; productType?: string }>(req) ?? {}
+  const body = readBody<{ marketplace?: string; products?: unknown; product?: unknown; productType?: string }>(req) ?? {}
   const marketplace = marketplaceOf(body.marketplace)
-  const product = cleanProduct(body.product)
-  if (!product) {
+  /* One product or a batch: a batch keeps every product inside one function call,
+     and the time budget below leaves room for the reply. */
+  const raw = Array.isArray(body.products) ? body.products.slice(0, 20) : [body.product]
+  const products = raw.map(cleanProduct)
+  if (products.every(product => !product)) {
     send(res, 400, { ok: false, code: 'invalid_product', error: 'Send a product with at least a title.' })
     return
   }
@@ -277,28 +299,41 @@ async function autofill(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const result = await autofillProduct({
-    accessToken: exchanged.token,
-    marketplace,
-    product,
-    productType: typeof body.productType === 'string' ? body.productType : undefined,
-  })
-  if (!result.ok) {
-    send(res, 502, { ok: false, code: 'autofill_failed', error: result.error })
-    return
+  /* Amazon's definition calls and OpenRouter are slow, so the loop stops before
+     the function limit and names the products it did not reach. */
+  const deadline = Date.now() + 240_000
+  const results: unknown[] = []
+  for (const product of products) {
+    if (!product) {
+      results.push({ ok: false, error: 'A product needs at least a title.' })
+      continue
+    }
+    if (Date.now() > deadline) {
+      results.push({ ok: false, title: product.title, error: 'out_of_time' })
+      continue
+    }
+    const filled = await autofillProduct({
+      accessToken: exchanged.token,
+      marketplace,
+      product,
+      productType: typeof body.productType === 'string' ? body.productType : undefined,
+    })
+    results.push(filled.ok
+      ? {
+          ok: true,
+          title: product.title,
+          ai: filled.result.ai,
+          model: filled.result.model,
+          productType: filled.result.productType,
+          candidates: filled.result.candidates,
+          fields: filled.result.fields,
+          attributes: filled.result.attributes,
+          missing: filled.result.missing,
+          note: filled.result.note,
+        }
+      : { ok: false, title: product.title, error: filled.error })
   }
-  send(res, 200, {
-    ok: true,
-    ai: result.result.ai,
-    aiConfigured: openRouterReady(),
-    model: result.result.model,
-    productType: result.result.productType,
-    candidates: result.result.candidates,
-    fields: result.result.fields,
-    attributes: result.result.attributes,
-    missing: result.result.missing,
-    note: result.result.note,
-  })
+  send(res, 200, { ok: true, aiConfigured: openRouterReady(), results })
 }
 
 /**
@@ -380,19 +415,35 @@ async function push(req: ApiRequest, res: ApiResponse) {
      one item at a time so the product type definitions stay inside the rate limit. */
   const filled: { sku: string; productType: string; missing: string[]; fields: number; note?: string }[] = []
   let issuesNote: string | undefined
+  /* Products the budget did not reach. They are answered to the caller, which
+     sends them again in the next call — that is the batching. */
+  const leftover: { sku: string; title: string }[] = []
   if (body.autoFill === true) {
     const done: AmazonPushInput[] = []
+    const deadline = Date.now() + 200_000
     for (const [index, item] of items.entries()) {
-      if (index >= 10) {
-        done.push(item)
+      if (Date.now() > deadline) {
+        leftover.push({ sku: item.sku, title: item.title })
         continue
       }
       const result = await fillItem(item, accessToken, marketplace)
       done.push(result.item)
       filled.push({ sku: item.sku, productType: result.productType, missing: result.missing, fields: result.filled, note: result.note })
       if (result.note) issuesNote = result.note
+      if (index === items.length - 1) issuesNote = issuesNote ?? undefined
     }
     items = done
+    if (items.length === 0) {
+      send(res, 202, {
+        ok: true,
+        processingStatus: 'IN_QUEUE',
+        issues: [],
+        autofill: filled,
+        pending: leftover,
+        error: 'Amazon autofill ran out of time before any product was ready. Send the list again.',
+      })
+      return
+    }
   }
 
   const submitted = await submitListingsFeed({ accessToken, marketplace, sellerId, items })
@@ -434,6 +485,7 @@ async function push(req: ApiRequest, res: ApiResponse) {
     skus: items.map(item => item.sku),
     ...(filled.length ? { autofill: filled } : {}),
     ...(issuesNote ? { autofillNote: issuesNote } : {}),
+    ...(leftover.length ? { pending: leftover } : {}),
   })
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowUpRight, Check, CheckCircle2, ChevronRight, Circle, Clock, Download, ExternalLink, FileUp, Link2,
-  Package, PackageCheck, Percent, Plus, RefreshCw, Search, ShieldCheck, ShoppingBag, Store, Trash2,
+  Package, PackageCheck, Percent, Plus, RefreshCw, Search, ShieldCheck, ShoppingBag, Sparkles, Store, Trash2,
   Truck, X, type LucideIcon,
 } from 'lucide-react'
 import { usePremium } from './context'
@@ -13,7 +13,7 @@ import { applyPricing, listingFor, minProfitOf, usePricingRule } from './pricing
 import { appUrlFor, supplierProductUrl } from './logins'
 import { fetchSupplierUrl, useLiveFeed } from './live'
 import { pushToShopify } from './shopify'
-import { pushToAmazon } from './amazon'
+import { autofillAmazonProduct, pushToAmazon, type AmazonAutofillField } from './amazon'
 import { csvSlug, draftsFromCsv, downloadCsv, flatFileRows, parseCsv, FLAT_FILE_LABEL, type FlatFileTarget } from './csv'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import SupplierCatalogue from './SupplierCatalogue'
@@ -70,6 +70,15 @@ export function ImportListView() {
   const [selected, setSelected] = useState<string[]>([])
   const [picker, setPicker] = useState<ImportedProduct[] | null>(null)
   const [pushing, setPushing] = useState(false)
+  const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  const [autoInfo, setAutoInfo] = useState<{
+    id: string
+    productType: string
+    ai: boolean
+    fields: AmazonAutofillField[]
+    missing: string[]
+    note?: string
+  } | null>(null)
   const [exportTarget, setExportTarget] = useState<FlatFileTarget>('shopify')
   const csvFile = useRef<HTMLInputElement | null>(null)
 
@@ -119,6 +128,57 @@ export function ImportListView() {
 
   const update = (id: string, patch: Partial<ImportedProduct>) => {
     setImported(current => current.map(item => (item.id === id ? { ...item, ...patch } : item)))
+  }
+
+  /**
+   * Fills Amazon's required fields for one product and keeps them on the item,
+   * so the next push sends them and the seller never types them by hand.
+   */
+  const runAutofill = async (item: ImportedProduct) => {
+    const amazon = stores.find(entry => entry.platformId.startsWith('amazon-'))
+    if (!amazon) {
+      notify('Auto-fill needs a connected Amazon store. Press Connect Amazon first.')
+      return
+    }
+    const marketplace = (amazon.marketplace ?? amazon.platformId.slice('amazon-'.length)).toLowerCase()
+    setAutoBusy(item.id)
+    try {
+      const reply = await autofillAmazonProduct(marketplace, {
+        title: item.title,
+        description: (item.description ?? '').trim() || defaultDescription(item),
+        price: item.retail,
+        supplier: item.supplier,
+      })
+      if (!reply.ok) {
+        notify(`Auto-fill failed · ${reply.error ?? 'Amazon did not answer.'}`)
+        return
+      }
+      const productType = reply.productType ?? 'PRODUCT'
+      const missing = reply.missing ?? []
+      update(item.id, {
+        amazonListing: {
+          productType,
+          attributes: reply.attributes ?? {},
+          missing,
+          ai: reply.ai,
+          filledAt: new Date().toISOString(),
+        },
+      })
+      setAutoInfo({
+        id: item.id,
+        productType,
+        ai: reply.ai,
+        fields: reply.fields ?? [],
+        missing,
+        note: reply.note,
+      })
+      const count = reply.fields?.length ?? 0
+      notify(`Auto-filled ${productType} · ${count} field${count === 1 ? '' : 's'}${missing.length ? ` · ${missing.length} still needed` : ''}${reply.ai ? '' : ' · AI off'}`)
+    } catch {
+      notify('Auto-fill failed · the server could not be reached.')
+    } finally {
+      setAutoBusy(null)
+    }
   }
 
   const editorItem = editorId ? imported.find(item => item.id === editorId) ?? null : null
@@ -195,6 +255,8 @@ export function ImportListView() {
       const skuOf = (item: ImportedProduct) => (item.sku?.trim() || item.id).slice(0, 40)
       setPushing(true)
       try {
+        /* autoFill is true, so any field the seller did not fill is worked out on
+           the server from the supplier data and from OpenRouter. */
         const reply = await pushToAmazon(marketplace, items.map(item => ({
           id: item.id,
           sku: skuOf(item),
@@ -202,7 +264,9 @@ export function ImportListView() {
           description: (item.description ?? '').trim() || defaultDescription(item),
           price: item.retail,
           quantity: 1,
-        })))
+          productType: item.amazonListing?.productType,
+          attributes: item.amazonListing?.attributes,
+        })), { autoFill: true })
         if (!reply.ok) {
           notify(`Push failed · ${reply.error ?? 'Amazon did not accept the feed.'}`)
           return false
@@ -421,6 +485,38 @@ export function ImportListView() {
         }
       />
       {urlBar}
+      {autoInfo && (
+        <div className="sd-card mb-2 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--sd-s)' }} />
+            <span className="text-[11.5px] font-bold text-slate-900">Auto-filled · {autoInfo.productType}</span>
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">
+              {autoInfo.fields.length} field{autoInfo.fields.length === 1 ? '' : 's'}
+            </span>
+            <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={autoInfo.ai ? { background: '#ecfdf5', color: '#047857' } : { background: '#fff7ed', color: '#b45309' }}>
+              {autoInfo.ai ? 'AI on' : 'AI off'}
+            </span>
+            <button onClick={() => setAutoInfo(null)} className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="Close autofill result"><X className="h-3.5 w-3.5" /></button>
+          </div>
+          {autoInfo.note && <p className="mt-1 text-[10px] text-amber-700">{autoInfo.note}</p>}
+          <div className="mt-2 grid gap-1 sm:grid-cols-2">
+            {autoInfo.fields.map(field => (
+              <div key={field.name} className="rounded-lg bg-slate-50 px-2 py-1 text-[10px]">
+                <span className="font-bold text-slate-700">{field.name}</span>
+                <span className="ml-1 text-slate-500">
+                  {Array.isArray(field.value) ? field.value.join(' · ') : String(field.value).slice(0, 90)}
+                </span>
+                <span className="ml-1 text-[8.5px] font-bold uppercase text-slate-400">{field.source}</span>
+              </div>
+            ))}
+          </div>
+          {autoInfo.missing.length > 0 && (
+            <p className="mt-2 text-[10px] font-semibold" style={{ color: '#b45309' }}>
+              Still needed: {autoInfo.missing.join(', ')}. Open the product to add them by hand.
+            </p>
+          )}
+        </div>
+      )}
       {imported.length === 0 ? emptyCard : (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10.5px] text-slate-600">
@@ -503,6 +599,16 @@ export function ImportListView() {
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                       <button onClick={() => openEditor(item.id)} className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]">
                         Edit
+                      </button>
+                      <button
+                        onClick={() => void runAutofill(item)}
+                        disabled={autoBusy === item.id || pushing}
+                        className="sd-btn sd-btn-ghost !py-1.5 !text-[10.5px]"
+                        title="Fill Amazon's required fields from the supplier data and AI"
+                      >
+                        {autoBusy === item.id
+                          ? <><RefreshCw className="h-3 w-3 animate-spin" /> Filling…</>
+                          : <><Sparkles className="h-3.5 w-3.5" /> Auto-fill</>}
                       </button>
                       <button
                         onClick={() => requestPush([item])}
@@ -650,6 +756,27 @@ export function ImportListView() {
                 <button onClick={() => setEditorPricing(current => !current)} className="sd-btn sd-btn-ghost !text-[10.5px]">
                   <Percent className="h-3 w-3" /> {editorPricing ? 'Hide pricing rule' : 'Edit pricing rule'}
                 </button>
+                <button
+                  onClick={() => void runAutofill(editorItem)}
+                  disabled={autoBusy === editorItem.id}
+                  className="sd-btn sd-btn-ghost !text-[10.5px]"
+                  title="Fill Amazon's required fields from the supplier data and AI"
+                >
+                  {autoBusy === editorItem.id
+                    ? <><RefreshCw className="h-3 w-3 animate-spin" /> Filling…</>
+                    : <><Sparkles className="h-3.5 w-3.5" /> Auto-fill Amazon fields</>}
+                </button>
+                {editorItem.amazonListing && (
+                  <div className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] text-slate-600">
+                    <span className="font-bold text-slate-800">{editorItem.amazonListing.productType}</span>
+                    <span className="ml-1 text-slate-500">· filled {new Date(editorItem.amazonListing.filledAt).toLocaleString()}</span>
+                    {editorItem.amazonListing.missing.length > 0 && (
+                      <p className="mt-0.5 font-semibold" style={{ color: '#b45309' }}>
+                        Still needed: {editorItem.amazonListing.missing.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <button
                   onClick={() => { void pushTo([editorItem], editorItem.store ?? '').then(pushed => { if (pushed) setEditorId(null) }) }}
                   className="sd-btn sd-btn-primary text-white"

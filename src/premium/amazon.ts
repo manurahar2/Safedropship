@@ -79,6 +79,74 @@ export type AmazonPushItem = {
   price: number
   quantity?: number
   asin?: string
+  /** Filled by Auto-fill; the server never overrides a value that is already set. */
+  productType?: string
+  attributes?: Record<string, unknown[]>
+}
+
+export type AmazonAutofillField = {
+  name: string
+  value: string | number | string[]
+  source: 'supplier' | 'rule' | 'ai'
+}
+
+export type AmazonAutofillReply = {
+  ok: boolean
+  error?: string
+  ai: boolean
+  aiConfigured?: boolean
+  model?: string
+  productType?: string
+  candidates?: string[]
+  fields?: AmazonAutofillField[]
+  attributes?: Record<string, unknown[]>
+  missing?: string[]
+  note?: string
+}
+
+/** The supplier data the server needs to pick a product type and fill its fields. */
+export type AmazonSupplierProduct = {
+  title: string
+  description?: string
+  price?: number
+  category?: string
+  brand?: string
+  material?: string
+  color?: string
+  supplier?: string
+  countryOfOrigin?: string
+  specs?: Record<string, string>
+}
+
+/**
+ * Fills the Amazon fields of one product: Amazon's own product type search, the
+ * required attributes of that type, then the values from the supplier data and
+ * from OpenRouter. Nothing is pushed.
+ */
+export async function autofillAmazonProduct(
+  marketplace: string,
+  product: AmazonSupplierProduct,
+): Promise<AmazonAutofillReply> {
+  try {
+    const response = await apiFetch('/api/amazon/autofill', {
+      method: 'POST',
+      body: JSON.stringify({ marketplace, product }),
+    })
+    const payload = (await response.json().catch(() => null)) as
+      | { ok?: boolean; aiConfigured?: boolean; results?: (AmazonAutofillReply & { title?: string })[]; error?: string }
+      | null
+    if (!response.ok) {
+      const failure = await readApiError(response)
+      return { ok: false, ai: false, error: payload?.error ?? failure.message }
+    }
+    const first = payload?.results?.[0]
+    if (!first || first.ok !== true) {
+      return { ok: false, ai: false, error: first?.error ?? 'Amazon did not answer with the fields.' }
+    }
+    return { ...first, ok: true, ai: first.ai === true, aiConfigured: payload?.aiConfigured === true }
+  } catch {
+    return { ok: false, ai: false, error: 'The autofill request could not reach the server.' }
+  }
 }
 
 export type AmazonIssue = { sku?: string; message: string; severity?: string }
@@ -89,6 +157,11 @@ export type AmazonPushReply = {
   processingStatus?: 'IN_QUEUE' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED' | 'FATAL'
   issues: AmazonIssue[]
   error?: string
+  /** Products the server did not reach in one call; they are sent again. */
+  pending?: { sku: string; title: string }[]
+  /** Per SKU: the product type chosen and the required fields still empty. */
+  autofill?: { sku: string; productType: string; missing: string[]; fields: number; note?: string }[]
+  autofillNote?: string
 }
 
 type AmazonReplyPayload = {
@@ -97,6 +170,9 @@ type AmazonReplyPayload = {
   processingStatus?: AmazonPushReply['processingStatus']
   issues?: AmazonIssue[]
   error?: string
+  pending?: { sku: string; title: string }[]
+  autofill?: AmazonPushReply['autofill']
+  autofillNote?: string
 }
 
 const normalise = (payload: AmazonReplyPayload | null, fallbackError: string): AmazonPushReply => ({
@@ -105,6 +181,9 @@ const normalise = (payload: AmazonReplyPayload | null, fallbackError: string): A
   processingStatus: payload?.processingStatus,
   issues: payload?.issues ?? [],
   error: payload?.ok === true ? payload?.error : payload?.error ?? fallbackError,
+  pending: payload?.pending,
+  autofill: payload?.autofill,
+  autofillNote: payload?.autofillNote,
 })
 
 /**
@@ -115,31 +194,68 @@ const normalise = (payload: AmazonReplyPayload | null, fallbackError: string): A
  * the SP-API feed. A feed Amazon is still processing is polled a few times so the
  * reply usually carries the real per-SKU result instead of "queued".
  */
-export async function pushToAmazon(marketplace: string, items: AmazonPushItem[]): Promise<AmazonPushReply> {
-  let reply: AmazonPushReply
-  try {
-    const response = await apiFetch('/api/amazon/push', {
-      method: 'POST',
-      body: JSON.stringify({ marketplace, items }),
-    })
-    const payload = (await response.json().catch(() => null)) as AmazonReplyPayload | null
-    if (!response.ok) {
-      const failure = await readApiError(response)
-      return { ok: false, issues: [], error: payload?.error ?? failure.message }
+export async function pushToAmazon(
+  marketplace: string,
+  items: AmazonPushItem[],
+  options: { autoFill?: boolean } = {},
+): Promise<AmazonPushReply> {
+  let remaining = items
+  const issues: AmazonIssue[] = []
+  const autofill: NonNullable<AmazonPushReply['autofill']> = []
+  let reply: AmazonPushReply = { ok: false, issues: [], error: 'Amazon did not accept the feed.' }
+
+  /* The server fills and pushes what fits in one call and answers the rest as
+     `pending`, so a long list never dies on a function timeout. */
+  for (let round = 0; round < 6 && remaining.length > 0; round += 1) {
+    const batch = remaining
+    try {
+      const response = await apiFetch('/api/amazon/push', {
+        method: 'POST',
+        body: JSON.stringify({
+          marketplace,
+          autoFill: options.autoFill === true,
+          items: batch.map(item => ({
+            id: item.id,
+            sku: item.sku,
+            title: item.title,
+            description: item.description,
+            price: item.price,
+            quantity: item.quantity ?? 1,
+            asin: item.asin,
+            productType: item.productType,
+            extraAttributes: item.attributes,
+          })),
+        }),
+      })
+      const payload = (await response.json().catch(() => null)) as AmazonReplyPayload | null
+      if (!response.ok) {
+        const failure = await readApiError(response)
+        return { ok: false, issues, error: payload?.error ?? failure.message, autofill }
+      }
+      reply = normalise(payload, 'Amazon did not accept the feed.')
+    } catch {
+      return { ok: false, issues, error: 'The push request could not reach the server.', autofill }
     }
-    reply = normalise(payload, 'Amazon did not accept the feed.')
-  } catch {
-    return { ok: false, issues: [], error: 'The push request could not reach the server.' }
+
+    issues.push(...(reply.issues ?? []))
+    if (reply.autofill) autofill.push(...reply.autofill)
+
+    /* A slow feed is polled a few times so the reply carries the real result. */
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (!reply.ok || !reply.feedId) break
+      if (reply.processingStatus !== 'IN_QUEUE' && reply.processingStatus !== 'IN_PROGRESS') break
+      await new Promise(resolve => setTimeout(resolve, 4000))
+      const polled = await amazonFeedStatus(marketplace, reply.feedId)
+      if (polled.ok) reply = { ...reply, ...polled, feedId: reply.feedId }
+    }
+
+    const pendingSkus = new Set((reply.pending ?? []).map(entry => entry.sku))
+    if (pendingSkus.size === 0) break
+    remaining = remaining.filter(item => pendingSkus.has(item.sku))
+    if (!reply.ok) break
   }
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (!reply.ok || !reply.feedId) return reply
-    if (reply.processingStatus !== 'IN_QUEUE' && reply.processingStatus !== 'IN_PROGRESS') return reply
-    await new Promise(resolve => setTimeout(resolve, 4000))
-    const polled = await amazonFeedStatus(marketplace, reply.feedId)
-    if (polled.ok) reply = { ...polled, feedId: reply.feedId }
-  }
-  return reply
+  return { ...reply, issues, autofill, pending: undefined }
 }
 
 /** The processing report for a feed this account submitted. */

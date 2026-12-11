@@ -108,6 +108,17 @@ export type ImportedProduct = {
   store?: string
   /** Set by a successful push — the Import List chip and Store Products read this. */
   push?: ProductPush
+  /**
+   * The Amazon fields the Auto-fill button filled. They are sent with the next
+   * push, so the product does not need to be filled twice.
+   */
+  amazonListing?: {
+    productType: string
+    attributes: Record<string, unknown[]>
+    missing: string[]
+    ai: boolean
+    filledAt: string
+  }
   importedAt: string
 }
 
