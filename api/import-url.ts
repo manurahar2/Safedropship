@@ -62,6 +62,30 @@ const ALLOWED = (host: string) => {
   return ALLOWED_HOSTS.some(allowed => clean === allowed || clean.endsWith(`.${allowed}`))
 }
 
+/** Page titles that mean the site answered with a wall, not with a product. */
+const BLOCKED_TITLE = /maintaining|just a moment|access denied|security verification|are you a robot|captcha|attention required|error|not found|forbidden/i
+
+/**
+ * The same product on the addresses a supplier answers to.
+ * AliExpress hides a desktop datacentre read behind a maintaining page but
+ * answers its mobile address, and 1688 does the same for `m.1688.com`.
+ */
+function urlVariants(url: URL): string[] {
+  const href = url.toString()
+  const host = url.hostname.toLowerCase()
+  const aliexpressId = /\/item\/(\d+)\.html/.exec(url.pathname)?.[1]
+  const offerId = /\/offer\/(\d+)\.html/.exec(url.pathname)?.[1]
+  const list = [href]
+  if (aliexpressId && host.includes('aliexpress')) {
+    list.push(`https://m.aliexpress.com/item/${aliexpressId}.html`)
+    list.push(`https://www.aliexpress.us/item/${aliexpressId}.html`)
+  }
+  if (offerId && host.includes('1688')) {
+    list.push(`https://m.1688.com/offer/${offerId}.html`)
+  }
+  return [...new Set(list)].slice(0, 3)
+}
+
 function decodeEntities(value: string) {
   return value
     .replace(/&quot;/g, '"')
@@ -234,26 +258,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return
   }
 
+  /* A page with a title but no photo and no price is a bot or "maintaining"
+     page, not a product, so it counts as a miss and the next address is tried. */
+  const complete = (value: ReturnType<typeof parseProductPage>) =>
+    Boolean(value && value.title && (value.image || value.price > 0) && !BLOCKED_TITLE.test(value.title))
+
   let product = parseProductPage(html, url, supplier)
+  if (!complete(product)) product = null
   let readBy: 'direct' | 'reader-html' | 'reader-text' = 'direct'
 
-  /* The direct read is blocked on the two biggest storefronts, so the page is
-     read again through the renderer before the import is called a failure. */
-  if (!product) {
+  /* The storefronts refuse a datacentre read and their desktop address also
+     answers with a bot page, so the mobile and country addresses are tried
+     through the renderer before the import is called a failure. */
+  const addresses = urlVariants(url)
+  for (const address of addresses) {
+    if (product) break
     try {
-      const rendered = await readThroughReader(url.toString(), true)
-      product = parseProductPage(rendered, url, supplier)
-      if (product) readBy = 'reader-html'
+      const rendered = await readThroughReader(address, true)
+      const parsed = parseProductPage(rendered, url, supplier)
+      if (complete(parsed)) {
+        product = parsed
+        readBy = 'reader-html'
+        break
+      }
     } catch {
-      /* the text read below is the last chance */
+      /* the text read below is the next chance */
     }
-  }
-
-  if (!product) {
     try {
-      const text = await readThroughReader(url.toString(), false)
+      const text = await readThroughReader(address, false)
       const detail = supplier.id === 'dsers' ? null : parseProductDetail(supplier.id as LiveSupplierName, text)
-      if (detail && detail.title) {
+      if (detail && detail.title && !BLOCKED_TITLE.test(detail.title) && (detail.image || detail.price > 0)) {
         product = {
           title: detail.title,
           description: '',
@@ -269,9 +303,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           live: true,
         }
         readBy = 'reader-text'
+        break
       }
     } catch {
-      /* reported below */
+      /* try the next address */
     }
   }
 
