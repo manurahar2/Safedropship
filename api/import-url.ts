@@ -11,6 +11,33 @@
 
 import { send, readBody, parseHttpUrl, fetchWithTimeout, type ApiRequest, type ApiResponse } from './_http.js'
 import { requireUser } from './_auth.js'
+import { parseProductDetail, type LiveSupplierName } from './_liveParse.js'
+
+const READER = 'https://r.jina.ai/'
+
+/**
+ * Reads a page through the text renderer the search already uses.
+ *
+ * AliExpress and 1688 refuse a datacentre address, so the direct read above
+ * comes back as a bot page with no product tags. The renderer reads the page
+ * from its own address, and `X-Return-Format: html` keeps the meta tags and the
+ * JSON-LD block that the product data comes from.
+ */
+async function readThroughReader(url: string, html: boolean): Promise<string> {
+  const key = process.env.JINA_API_KEY?.trim() ?? ''
+  const headers: Record<string, string> = html
+    ? { Accept: 'text/html', 'X-Return-Format': 'html' }
+    : { Accept: 'text/plain' }
+  let response = key
+    ? await fetchWithTimeout(`${READER}${url}`, { headers: { ...headers, Authorization: `Bearer ${key}` } }, 20000)
+    : undefined
+  /* A key with no credit left answers 401 or 402; the free read still works. */
+  if (!response || response.status === 401 || response.status === 402) {
+    response = await fetchWithTimeout(`${READER}${url}`, { headers }, 25000)
+  }
+  if (!response.ok) throw new Error(`the reader answered ${response.status}`)
+  return response.text()
+}
 
 type Body = { url?: string }
 
@@ -176,6 +203,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   const supplier = supplierFor(url.hostname)
+  if (!supplier) {
+    send(res, 400, { ok: false, error: 'That domain is not supported yet.' })
+    return
+  }
 
   let html = ''
   try {
@@ -203,7 +234,47 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  const product = parseProductPage(html, url, supplier)
+  let product = parseProductPage(html, url, supplier)
+  let readBy: 'direct' | 'reader-html' | 'reader-text' = 'direct'
+
+  /* The direct read is blocked on the two biggest storefronts, so the page is
+     read again through the renderer before the import is called a failure. */
+  if (!product) {
+    try {
+      const rendered = await readThroughReader(url.toString(), true)
+      product = parseProductPage(rendered, url, supplier)
+      if (product) readBy = 'reader-html'
+    } catch {
+      /* the text read below is the last chance */
+    }
+  }
+
+  if (!product) {
+    try {
+      const text = await readThroughReader(url.toString(), false)
+      const detail = supplier.id === 'dsers' ? null : parseProductDetail(supplier.id as LiveSupplierName, text)
+      if (detail && detail.title) {
+        product = {
+          title: detail.title,
+          description: '',
+          image: detail.image,
+          images: detail.image ? [detail.image] : [],
+          price: detail.price,
+          shipping: 0,
+          currency: 'USD',
+          variants: [],
+          supplier: supplier.id,
+          supplierLabel: supplier.label,
+          url: url.toString(),
+          live: true,
+        }
+        readBy = 'reader-text'
+      }
+    } catch {
+      /* reported below */
+    }
+  }
+
   if (!product) {
     send(res, 422, {
       ok: false,
@@ -212,5 +283,5 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return
   }
 
-  send(res, 200, { ok: true, product })
+  send(res, 200, { ok: true, product, readBy })
 }
