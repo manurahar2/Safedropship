@@ -186,6 +186,35 @@ export async function searchProductTypes(input: {
   }
 }
 
+/**
+ * Reads one definitions call and returns its raw answer, so a wrong shape can be
+ * seen instead of guessed. Used by `POST /api/amazon/autofill { debug: true }`.
+ */
+export async function probeDefinitions(input: {
+  accessToken: string
+  marketplace: string
+  keywords?: string
+  productType?: string
+}): Promise<{ status: number; url: string; body: string }> {
+  const meta = metaOf(input.marketplace)
+  const base = `${meta.endpoint}/definitions/2020-09-01/productTypes`
+  let url: string
+  if (input.productType) {
+    url = `${base}/${encodeURIComponent(input.productType.toUpperCase())}`
+      + `?marketplaceIds=${meta.id}&requirements=LISTING&requirementsEnforced=ENFORCED&locale=${meta.locale}`
+  } else {
+    url = `${base}?keywords=${encodeURIComponent(input.keywords ?? '')}`
+      + `&marketplaceIds=${meta.id}&locale=${meta.locale}&searchLocale=${meta.locale}`
+  }
+  try {
+    const response = await fetchWithTimeout(url, { method: 'GET', headers: authHeaders(input.accessToken) }, 20000)
+    const body = (await response.text()).slice(0, 1500)
+    return { status: response.status, url: url.slice(0, 300), body }
+  } catch (error) {
+    return { status: 0, url: url.slice(0, 300), body: error instanceof Error ? error.message : 'no answer' }
+  }
+}
+
 export type ProductTypeSchema =
   | { ok: true; productType: string; schema: JsonSchema; fields: RequiredField[] }
   | { ok: false; error: string }

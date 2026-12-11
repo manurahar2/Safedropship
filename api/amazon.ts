@@ -22,7 +22,7 @@ import {
   feedStatus, lwaClientId, lwaClientSecret, lwaExchange, MARKETPLACES, marketplaceOf,
   refreshTokenEnv, sellerIdEnv, submitListingsFeed, type AmazonPushInput,
 } from './_amazon.js'
-import { autofillProduct, type SupplierProduct } from './_amazonAutofill.js'
+import { autofillProduct, probeDefinitions, type SupplierProduct } from './_amazonAutofill.js'
 import { openRouterReady } from './_openrouter.js'
 
 /**
@@ -273,7 +273,7 @@ async function autofill(req: ApiRequest, res: ApiResponse) {
   const user = await requireUser(req, res)
   if (!user) return
 
-  const body = readBody<{ marketplace?: string; products?: unknown; product?: unknown; productType?: string }>(req) ?? {}
+  const body = readBody<{ marketplace?: string; products?: unknown; product?: unknown; productType?: string; debug?: boolean; keywords?: string }>(req) ?? {}
   const marketplace = marketplaceOf(body.marketplace)
   /* One product or a batch: a batch keeps every product inside one function call,
      and the time budget below leaves room for the reply. */
@@ -296,6 +296,17 @@ async function autofill(req: ApiRequest, res: ApiResponse) {
   const exchanged = await lwaExchange(refreshToken)
   if (!('token' in exchanged)) {
     send(res, 502, { ok: false, code: 'token-failed', error: `Amazon refused the store token (${exchanged.error}).` })
+    return
+  }
+
+  if (body.debug === true) {
+    const probe = await probeDefinitions({
+      accessToken: exchanged.token,
+      marketplace,
+      keywords: typeof body.keywords === 'string' ? body.keywords : undefined,
+      productType: typeof body.productType === 'string' ? body.productType : undefined,
+    })
+    send(res, 200, { ok: true, probe })
     return
   }
 
