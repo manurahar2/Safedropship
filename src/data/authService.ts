@@ -14,15 +14,15 @@ import {
   GoogleAuthProvider,
   OAuthProvider as FirebaseOAuthProvider,
   onAuthStateChanged,
-  RecaptchaVerifier,
   sendPasswordResetEmail,
   getRedirectResult,
   signInWithEmailAndPassword,
-  signInWithPhoneNumber,
   signInWithPopup,
   signInWithRedirect,
-  type ConfirmationResult,
   signOut,
+  EmailAuthProvider,
+  fetchSignInMethodsForEmail,
+  linkWithCredential,
   updateEmail,
   updatePassword as firebaseUpdatePassword,
   updateProfile,
@@ -267,34 +267,25 @@ export async function signInWithPassword(email: string, password: string): Promi
 
 const signupDate = new Date().toISOString()
 
-let phoneConfirmation: ConfirmationResult | null = null
-
-/** Starts the phone OTP flow; the invisible reCAPTCHA mounts inside `container`. */
-export async function signInWithPhoneOtp(phoneNumber: string, container: HTMLElement): Promise<void> {
-  const verifier = new RecaptchaVerifier(auth, container, { size: 'invisible' })
-  phoneConfirmation = await signInWithPhoneNumber(auth, phoneNumber, verifier)
+export async function hasPasswordSignIn(email: string): Promise<boolean> {
+  try {
+    const methods = await fetchSignInMethodsForEmail(auth, email.trim().toLowerCase())
+    return methods.includes('password')
+  } catch {
+    return true
+  }
 }
 
-/** Completes the phone flow and saves the number on the account profile. */
-export async function confirmPhoneOtp(code: string): Promise<AuthSession> {
-  if (!phoneConfirmation) throw new Error('Request a new verification code first.')
-  const credential = await phoneConfirmation.confirm(code)
-  const user = credential.user
-  await ensureUserProfile(user.uid, {
-    email: user.email ?? undefined,
-    displayName: user.displayName ?? undefined,
-    phoneNumber: user.phoneNumber ?? '',
-    authProvider: 'phone',
-    paymentStatus: 'none',
-    isBlocked: false,
-    signupDate,
-    lastLoginAt: signupDate,
-  })
+export async function setPasswordForCurrentUser(password: string): Promise<void> {
+  const user = await currentUser()
+  if (!user) throw Object.assign(new Error('Sign in first.'), { code: 'auth/no-current-user' })
+  const credential = EmailAuthProvider.credential(user.email ?? '', password)
+  await linkWithCredential(user, credential)
+  await patchUserProfile(user.uid, { authProvider: 'password', lastLoginAt: new Date().toISOString() }).catch(() => false)
   invalidateProfile(user.uid)
-  const session = toSession(user, await profileFor(user.uid, true))
-  writeSession(session)
-  return session
 }
+
+/** True when the saved mirror is a real signed-in user, as opposed to a stale guest marker. */
 
 /**
  * Thrown when the popup could not open and the flow continued as a redirect.
@@ -320,6 +311,7 @@ async function finishOAuth(user: User, authProvider: string): Promise<AuthSessio
     signupDate,
     lastLoginAt: signupDate,
   }).catch(() => null)
+  try { const methods = await fetchSignInMethodsForEmail(auth, user.email ?? ''); if (!methods.includes('password') && user.email) { /* account has no password — Settings can link one */ } } catch { /* offline: skip */ }
   invalidateProfile(user.uid)
   const session = toSession(user, await profileFor(user.uid, true).catch(() => null))
   writeSession(session)
@@ -498,7 +490,14 @@ export async function resetPasswordWithCode(code: string, password: string): Pro
 /** Changes the password of the signed-in account. */
 export async function updatePassword(password: string): Promise<void> {
   const user = await currentUser()
-  if (!user) throw new Error('Open the reset link from your email again — this session has expired.')
+  if (!user) {
+    throw Object.assign(new Error('Open the reset link from your email again. This session has expired.'), { code: 'auth/no-current-user' })
+  }
+  const methods = user.email ? await fetchSignInMethodsForEmail(auth, user.email).catch(() => [] as string[]) : []
+  if (!methods.includes('password')) {
+    await setPasswordForCurrentUser(password)
+    return
+  }
   await firebaseUpdatePassword(user, password)
 }
 

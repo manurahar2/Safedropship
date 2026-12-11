@@ -32,6 +32,19 @@ export function getStored<T>(key: string, fallback: T): T {
     cache.set(key, fallback)
     return fallback
   }
+  /* Corrupt/legacy shape guard: an array-expected key holding an object, or a
+     plain-object key holding an array/scalar from before a shape change, must
+     not hand the wrong shape to .map/.length/.filter code, which is what left
+     every workspace section on the "Try again" boundary. The fallback stands. */
+  if (Array.isArray(fallback) !== Array.isArray(value)) {
+    cache.set(key, fallback)
+    return fallback
+  }
+  if (typeof fallback === 'object' && fallback !== null && !Array.isArray(fallback)
+    && (typeof value !== 'object' || Array.isArray(value))) {
+    cache.set(key, fallback)
+    return fallback
+  }
   return value as T
 }
 
@@ -51,6 +64,7 @@ export function subscribeKey(key: string, listener: () => void) {
 export function useStored<T>(key: string, fallback: T) {
   const value = useSyncExternalStore(
     listener => subscribeKey(key, listener),
+    () => getStored(key, fallback),
     () => getStored(key, fallback),
   )
   const update = (next: T | ((previous: T) => T)) => {

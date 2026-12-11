@@ -5,7 +5,6 @@ import {
   Shield, ShieldCheck, Sparkles, Warehouse, X,
 } from 'lucide-react'
 import { apiService, type Role } from '../data/apiService'
-import PhoneSignIn from './PhoneSignIn'
 import {
   OAUTH_PROVIDERS, OAUTH_REDIRECT_CODE, requestPasswordReset, signInWithOAuth, signInWithPassword,
   signUpWithPassword, type OAuthProvider,
@@ -68,7 +67,9 @@ function friendlyAuthError(error: unknown): string {
   const code = (error as { code?: string } | null)?.code ?? ''
   const message = error instanceof Error ? error.message : String(error)
   if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) {
-    return 'That email and password don’t match an account. Use “Forgot password?” if you need a reset.'
+    /* Google (or another provider) account: no password is stored, so manual
+       login cannot work. Direct the user to the provider button or reset. */
+    return 'This account has no password set (it was created with Google). Sign in with Google, or use “Forgot password?” to set one.'
   }
   if (code.includes('email-already-in-use')) return 'That email already has an account. Switch to the Log in tab.'
   if (code.includes('weak-password')) return 'Use at least 6 characters for your password.'
@@ -319,17 +320,7 @@ export default function AuthModal({
               <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-widest text-slate-500">
                 <span className="h-px flex-1 bg-glassborder" /> or continue with email <span className="h-px flex-1 bg-glassborder" />
               </div>
-              <PhoneSignIn
-                onSignedIn={session => {
-                  const meta = session.user.user_metadata
-                  apiService.auth.signIn({
-                    name: meta?.name ?? session.user.email?.split('@')[0] ?? 'Seller',
-                    email: session.user.email ?? '',
-                    role: 'seller',
-                  })
-                  finish('seller')
-                }}
-              />
+
             </>
           )}
 

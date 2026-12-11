@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Boxes, ChevronRight, CreditCard, DollarSign, FileText, Info, Layers, MapPin,
   Package, Percent, Plus, Settings2, ShoppingBag, Store, Trash2, Truck, Users, X,
@@ -6,6 +6,7 @@ import {
 import { usePremium } from './context'
 import PricingSettingsPanel from './PricingSettingsPanel'
 import { KEYS, useStored, type ImportedProduct } from './store'
+import { currentAuthUser, hasPasswordSignIn, setPasswordForCurrentUser, updatePassword as changePassword } from '../data/authService'
 import { useStoreConnections } from './storeConnections'
 
 /* ------------------------------------------------------------------ */
@@ -150,6 +151,29 @@ export default function SellerCenter() {
   const [paymentOption, setPaymentOption] = useState<'card' | 'paypal'>('card')
   const [business, setBusiness] = useStored<Record<string, string>>(KEYS.settings + '.business', {})
   const [businessDraft, setBusinessDraft] = useState<Record<string, string>>({})
+  const [pwdDraft, setPwdDraft] = useState('')
+  const [pwdBusy, setPwdBusy] = useState(false)
+  const [hasPwd, setHasPwd] = useState<boolean | null>(null)
+  const accountEmail = currentAuthUser()?.email ?? ''
+  useEffect(() => {
+    let live = true
+    if (!accountEmail) { setHasPwd(null); return }
+    void hasPasswordSignIn(accountEmail).then(v => { if (live) setHasPwd(v) }).catch(() => {})
+    return () => { live = false }
+  }, [accountEmail])
+  const submitPassword = async () => {
+    if (pwdDraft.length < 6) { notify('Use at least 6 characters for your password'); return }
+    setPwdBusy(true)
+    try {
+      if (hasPwd) await changePassword(pwdDraft)
+      else await setPasswordForCurrentUser(pwdDraft)
+      setHasPwd(true); setPwdDraft('')
+      notify(hasPwd ? 'Password updated · manual email login stays enabled' : 'Password set · now log in with your email and this password')
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code ?? ''
+      notify(code.includes('requires-recent-login') ? 'For security, sign out and sign in again with Google, then set your password' : 'Could not ' + (hasPwd ? 'update' : 'set') + ' password · ' + (err instanceof Error ? err.message : 'try again'))
+    } finally { setPwdBusy(false) }
+  }
 
   const referralLink = `https://safedropship.com/?ref=${String(value('affiliate-channel', 'partner')).toLowerCase().replace(/\s+/g, '-') || 'partner'}`
   const activeSuppliers = SUPPLIER_TABS.map(name => ({ name, connected: supplierAccounts.some(item => item.name === name) }))
@@ -186,6 +210,14 @@ export default function SellerCenter() {
           {/* 1. GENERAL ------------------------------------------------- */}
           {tab === 'general' && (
             <>
+              <Card title="Password login" desc="Google sign-in creates no password. Set one here once, and the same email + password will log you in manually next time.">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="password" value={pwdDraft} onChange={event => setPwdDraft(event.target.value)} placeholder={hasPwd ? 'New password (min. 6 characters)' : 'Set a password (min. 6 characters)'} autoComplete="new-password" className={`${input} flex-1`} />
+                  <button onClick={() => { void submitPassword() }} disabled={pwdBusy} className="sd-btn sd-btn-primary !px-3 text-white disabled:opacity-60" style={{ background: 'var(--sd-s)' }}>{pwdBusy ? 'Saving…' : (hasPwd ? 'Change password' : 'Set password')}</button>
+                </div>
+                <div className="mt-1.5 text-[10px] text-slate-500">{hasPwd === null ? 'Checking your sign-in…' : hasPwd ? 'Email + password login is active for this account.' : 'No password on this account yet — set one above to enable manual login.'}</div>
+              </Card>
+
               <Card title="Notifications" desc="Choose what Safe Dropship tells you about your store and supplier catalogue.">
                 <div className="space-y-2">
                   {[
