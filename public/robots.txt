@@ -1,16 +1,19 @@
 User-agent: *
 Allow: /$
 Allow: /signup
-Disallow: /login
+Allow: /login
+Allow: /subscribe
 Disallow: /reset-password
 Disallow: /welcome
 Disallow: /dashboard
 Disallow: /admin
 Disallow: /settings
 Disallow: /search
-Disallow: /subscribe
 Disallow: /apps
 Disallow: /my-installed-apps
+Disallow: /high-demanding
+Disallow: /top-trending
+Disallow: /top-rated
 Disallow: /api/
 
 Sitemap: https://www.safedropship.com/sitemap.xml
