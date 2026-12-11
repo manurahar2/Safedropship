@@ -148,6 +148,8 @@ function cleanItems(input: unknown): AmazonPushInput[] {
       quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Math.floor(Number(item.quantity))) : 1,
       asin: typeof item.asin === 'string' ? item.asin : undefined,
       productType: typeof item.productType === 'string' ? item.productType : undefined,
+      brand: typeof item.brand === 'string' ? item.brand : undefined,
+      externalProductId: typeof item.externalProductId === 'string' ? item.externalProductId : undefined,
     })
   }
   return clean

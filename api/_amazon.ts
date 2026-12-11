@@ -165,6 +165,9 @@ export type AmazonPushInput = {
   quantity?: number
   asin?: string
   productType?: string
+  brand?: string
+  /** A UPC (12 digits) or EAN (13 digits) barcode for a product without an ASIN. */
+  externalProductId?: string
 }
 
 export type AmazonMessage = {
@@ -210,6 +213,15 @@ export function buildFeedMessages(
     }
     if (item.asin) {
       attributes.merchant_suggested_asin = [{ value: item.asin.trim().toUpperCase(), marketplace_id: meta.id }]
+    }
+    if (item.brand) {
+      attributes.brand = [{ value: item.brand.trim().slice(0, 50), language_tag: meta.locale, marketplace_id: meta.id }]
+    }
+    const barcode = (item.externalProductId ?? '').replace(/\D/g, '')
+    if (barcode) {
+      attributes.externally_assigned_product_identifier = [
+        { value: barcode, type: barcode.length === 12 ? 'upc' : 'ean', marketplace_id: meta.id },
+      ]
     }
     const message: AmazonMessage = {
       messageId: index + 1,
