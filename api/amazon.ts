@@ -165,10 +165,14 @@ function cleanItems(input: unknown): AmazonPushInput[] {
       title,
       description: typeof item.description === 'string' ? item.description.slice(0, 2000) : '',
       price,
-      quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Math.floor(Number(item.quantity))) : 1,
+      quantity: Number.isFinite(Number(item.quantity)) && Number(item.quantity) >= 1
+        ? Math.max(1, Math.floor(Number(item.quantity)))
+        : 1,
       asin: typeof item.asin === 'string' ? item.asin : undefined,
       productType: typeof item.productType === 'string' ? item.productType : undefined,
-      brand: typeof item.brand === 'string' ? item.brand : undefined,
+      brand: typeof item.brand === 'string' && item.brand.trim() !== '' 
+        ? item.brand 
+        : 'Generic',
       externalProductId: typeof item.externalProductId === 'string' ? item.externalProductId : undefined,
       bulletPoints: Array.isArray(item.bulletPoints)
         ? item.bulletPoints.filter((p: unknown): p is string => typeof p === 'string' && p.trim() !== '').map((p: string) => p.trim())
