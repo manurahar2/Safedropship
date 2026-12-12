@@ -347,10 +347,8 @@ export default function SearchView() {
             style={market === 'all' ? { background: 'var(--sd-s)' } : undefined}
           >
             <span>All Regions</span>
-            <span className={`text-[10px] ${market === 'all' ? 'opacity-80' : 'text-slate-400'}`}>{items.length}</span>
           </button>
           {MARKETS.map(marketChoice => {
-            const count = items.filter(item => item.market === marketChoice).length
             const active = market === marketChoice
             return (
               <button
@@ -358,11 +356,10 @@ export default function SearchView() {
                 type="button"
                 onClick={() => { setMarket(marketChoice); setVisible(60) }}
                 aria-pressed={active}
-                className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] ${active ? 'font-bold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                className={`flex w-full items-center rounded-md px-2 py-1.5 text-left text-[12px] ${active ? 'font-bold text-white' : 'text-slate-700 hover:bg-slate-100'}`}
                 style={active ? { background: 'var(--sd-s)' } : undefined}
               >
                 <span>{marketChoice === 'UK' ? 'United Kingdom' : marketChoice === 'USA' ? 'United States' : marketChoice}</span>
-                <span className={`text-[10px] ${active ? 'opacity-80' : 'text-slate-400'}`}>{count}</span>
               </button>
             )
           })}
