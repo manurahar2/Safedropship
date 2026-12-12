@@ -291,8 +291,8 @@ const targetFor = (supplier: SupplierId, term: string, page = 1, market: MarketI
   if (supplier === 'Banggood') return `https://www.banggood.com/search/${encodeURIComponent(term.trim().toLowerCase().replace(/\s+/g, '-'))}.html`
   if (supplier === '1688') return `https://www.1688.com/en/product-search/${slug(term)}.html`
   if (supplier === 'LightInTheBox') return `https://www.lightinthebox.com/search?q=${encodeURIComponent(term)}`
-  const host = market === 'UK' ? 'aliexpress.co.uk' : market === 'Canada' ? 'aliexpress.ca' : market === 'Australia' ? 'aliexpress.com.au' : market === 'Europe' ? 'aliexpress.eu' : 'aliexpress.us'
-  return `https://www.${host}/w/wholesale-${slug(term)}.html?page=${page}`
+  const host = 'aliexpress.com'
+  return `https://www.${host}/w/wholesale-${slug(term)}.html?ship_to_country=${market}&page=${page}`
 }
 
 /**
