@@ -404,6 +404,32 @@ export default function SearchView() {
         </div>
       </form>
 
+      {/* Market filter for mobile: shown when sidebar is hidden */}
+      <div className="flex flex-wrap gap-2 mt-2">
+        <button
+          type="button"
+          onClick={() => { setMarket('all'); setVisible(60) }}
+          className={"flex items-center gap-1 rounded-md px-2 py-1 text-[9px] font-bold " + (market === 'all' ? "text-white bg-sd-s" : "text-slate-700 hover:bg-slate-100")}
+          style={{ background: market === 'all' ? 'var(--sd-s)' : undefined }}
+        >
+          All
+        </button>
+        {MARKETS.map(marketChoice => {
+          const active = market === marketChoice
+          return (
+            <button
+              key={marketChoice}
+              type="button"
+              onClick={() => { setMarket(marketChoice); setVisible(60) }}
+              className={"flex items-center gap-1 rounded-md px-2 py-1 text-[9px] font-bold " + (active ? "text-white bg-sd-s" : "text-slate-700 hover:bg-slate-100")}
+              style={{ background: active ? 'var(--sd-s)' : undefined }}
+            >
+              {marketChoice}
+            </button>
+          )
+        })}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
           <label htmlFor="search-sort" className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Sort</label>
           <select
